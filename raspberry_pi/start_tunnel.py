@@ -26,6 +26,10 @@ BIN_PATH = "/tmp/cloudflared"
 URL_FILE = "/tmp/cloudflared_url.txt"
 
 def get_binary():
+    import shutil
+    sys_bin = shutil.which("cloudflared")
+    if sys_bin:
+        return sys_bin
     # Fayl mavjud va hajmi 20MB dan katta bo'lsa (chala yuklanmagan bo'lsa)
     if os.path.exists(BIN_PATH) and os.path.getsize(BIN_PATH) > 20 * 1024 * 1024 and os.access(BIN_PATH, os.X_OK):
         return BIN_PATH
@@ -69,8 +73,7 @@ def broadcast_mqtt_loop(gw_url: str):
     except Exception as e:
         print(f"⚠️ [MQTT Broadcast]: {e}")
 
-def main():
-    bin_file = get_binary()
+def run_tunnel_instance(bin_file):
     print("\n" + "="*70)
     print("🛡️  QALQON AMR — CLOUDFLARE HTTPS TUNNEL ISHGA TUSHMOQDA...")
     print("="*70)
@@ -81,7 +84,6 @@ def main():
 
     url_found = False
     for line in proc.stdout:
-        # Har bir satrni chiqaramiz
         if not url_found:
             m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
             if m:
@@ -95,24 +97,34 @@ def main():
 
                 gh_pages_vr = f"https://asil2004.github.io/My-autnomius-car/?gw={tunnel_url}#vr"
                 gh_pages_hud = f"https://asil2004.github.io/My-autnomius-car/?gw={tunnel_url}#hud"
+                gh_pages_robot = f"https://asil2004.github.io/My-autnomius-car/?gw={tunnel_url}#robot"
                 print("\n" + "🎉"*35)
                 print("🌟  CLOUDFLARE BEPUL HTTPS TUNNEL MUVAFFAQIYATLI OCHILDI!  🌟")
                 print("🎉"*35)
                 print(f"\n🌐 Raspberry Pi HTTPS:   {tunnel_url}")
+                print(f"📱 GitHub Pages Robot:   {gh_pages_robot}")
                 print(f"🥽 GitHub Pages VR:      {gh_pages_vr}")
                 print(f"📊 GitHub Pages HUD:     {gh_pages_hud}\n")
                 print("="*70)
-                print("💡 Meta Quest 2 yoki brauzerda ochish uchun yuqoridagi 'GitHub Pages VR' havolasini bosing!")
+                print("💡 Ushbu xavfsiz havolalar orqali GitHub Pages 100% ishlaydi!")
                 print("="*70 + "\n")
                 t = threading.Thread(target=broadcast_mqtt_loop, args=(tunnel_url,), daemon=True)
                 t.start()
         else:
-            # URL topilgach, faqat muhim loglarni qisqa chiqaramiz
             if "error" in line.lower() or "fail" in line.lower():
                 sys.stdout.write(line)
                 sys.stdout.flush()
 
     proc.wait()
+
+def main():
+    bin_file = get_binary()
+    while True:
+        try:
+            run_tunnel_instance(bin_file)
+        except Exception as e:
+            print(f"⚠️ [Tunnel Watchdog] Qayta ulanmoqda: {e}")
+        time.sleep(3)
 
 if __name__ == "__main__":
     main()

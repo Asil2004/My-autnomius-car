@@ -344,12 +344,12 @@ class LidarSerialService {
         url = storedWs && storedWs.startsWith('wss://') ? storedWs : `wss://${host}/ws`;
       } else if (storedWs && (!isHttps || storedWs.startsWith('wss://'))) {
         url = storedWs;
-      } else if (storedPiIp && !isHttps && !storedPiIp.includes('.trycloudflare.com')) {
+      } else if (storedPiIp && !isHttps) {
         url = `ws://${storedPiIp}:8000/ws`;
       } else if (port === '5173' || port === '4173') {
         url = `ws://${hostname}:8000/ws`;
       } else if (isGithubPages) {
-        url = storedWs && storedWs.startsWith('wss://') ? storedWs : 'wss://jarvis.nspi.uz/ws';
+        url = storedWs && storedWs.startsWith('wss://') ? storedWs : '';
       } else if (host && !isGithubPages) {
         url = `${isHttps ? 'wss' : 'ws'}://${host}/ws`;
       } else {

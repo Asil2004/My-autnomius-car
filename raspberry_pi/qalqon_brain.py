@@ -497,6 +497,15 @@ def start_mqtt_bridge():
                         "speed": getattr(arduino, "speed", 2),
                         "uptime": int(time.time() - START_TIME)
                     }
+                    if os.path.exists("/tmp/cloudflared_url.txt"):
+                        try:
+                            with open("/tmp/cloudflared_url.txt", "r") as gf:
+                                gw_url = gf.read().strip()
+                                if gw_url.startswith("http"):
+                                    telem["gateway_url"] = gw_url
+                                    client.publish("qalqon/robot/gateway", gw_url, retain=True)
+                        except Exception:
+                            pass
                     client.publish(telemetry_topic, json.dumps(telem))
             except Exception:
                 pass
@@ -509,6 +518,24 @@ def start_mqtt_bridge():
         print(f"⚠️ [MQTT] Brokerga ulanishda xatolik: {e}")
 
 threading.Thread(target=start_mqtt_bridge, daemon=True).start()
+
+def start_cloudflare_tunnel_bg():
+    """Raspberry Pi quvvati yoqilganda (boot) Cloudflare HTTPS Tunnelni avtomatik ishga tushirish"""
+    time.sleep(3.0)  # 8000-port to'liq ochilishini kutamiz
+    tunnel_script = os.path.join(CURRENT_DIR, "start_tunnel.py")
+    if os.path.exists(tunnel_script):
+        try:
+            import subprocess
+            check = subprocess.run(["pgrep", "-f", "cloudflared tunnel"], capture_output=True, text=True)
+            if not check.stdout.strip():
+                print("🌐 [Cloudflare Tunnel] start_tunnel.py orqa fonda avtomatik ishga tushirilmoqda...")
+                subprocess.Popen([sys.executable, tunnel_script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                print("🌐 [Cloudflare Tunnel] cloudflared allaqachon ishlab turibdi.")
+        except Exception as e:
+            print(f"⚠️ [Cloudflare Tunnel] Ishga tushirishda xatolik: {e}")
+
+threading.Thread(target=start_cloudflare_tunnel_bg, daemon=True).start()
 
 # MJPEG Generator
 def mjpeg_frame_generator():

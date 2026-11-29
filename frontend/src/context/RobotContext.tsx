@@ -205,11 +205,18 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         client.on('message', (incomingTopic: string, payload: any) => {
           if (incomingTopic === 'qalqon/robot/gateway') {
             try {
-              const gw = payload.toString().trim();
+              const gw = payload.toString().trim().replace(/\/+$/, '');
               if (gw.startsWith('http')) {
+                console.log('[RobotContext] Received Gateway via MQTT:', gw);
                 localStorage.setItem('qalqon_gateway_url', gw);
                 faceCameraSettings.setPiWebcamBase(gw);
                 ptzCameraService.setBase(`${gw}/camera`);
+                const wsGw = gw.replace(/^https?:\/\//i, gw.startsWith('https://') ? 'wss://' : 'ws://') + '/ws';
+                localStorage.setItem('qalqon_lidar_ws', wsGw);
+                try {
+                  window.dispatchEvent(new CustomEvent('qalqon_gateway_updated', { detail: gw }));
+                } catch {}
+                lidarSerialService.connectWebSocket(wsGw).catch(() => {});
                 addLogRef.current('SYSTEM', 'success', `Cloudflare Gateway ulandi: ${gw}`);
               }
             } catch {}
@@ -300,10 +307,6 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (hostname.includes('nspi.uz')) {
       try {
         localStorage.setItem('qalqon_gateway_url', origin);
-        const oldLidar = localStorage.getItem('qalqon_lidar_ws');
-        if (oldLidar && oldLidar.includes('.trycloudflare.com')) {
-          localStorage.removeItem('qalqon_lidar_ws');
-        }
       } catch {}
       faceCameraSettings.setPiWebcamBase(origin);
       ptzCameraService.setBase(`${origin}/camera`);
@@ -322,9 +325,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         clean = clean.replace(/\/+$/, '');
         const rawIp = clean.replace(/^https?:\/\//, '').split(':')[0];
-        if (!clean.includes('.trycloudflare.com')) {
-          localStorage.setItem('qalqon_pi_ip', rawIp);
-        }
+        localStorage.setItem('qalqon_pi_ip', rawIp);
         localStorage.setItem('qalqon_gateway_url', clean);
         faceCameraSettings.setPiWebcamBase(clean);
         ptzCameraService.setBase(`${clean}/camera`);
@@ -332,38 +333,31 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     } catch {}
 
-    // 2. localStorage dan saqlangan Gateway yoki Pi IP (eskirgan Cloudflare tozalanadi)
+    // 2. localStorage dan saqlangan Gateway yoki Pi IP
     try {
       const savedGw = localStorage.getItem('qalqon_gateway_url');
       if (savedGw && savedGw.trim() && savedGw.trim().startsWith('http')) {
-        if (!savedGw.includes('.trycloudflare.com') || hostname.includes('.trycloudflare.com')) {
-          const cleanGw = savedGw.trim().replace(/\/+$/, '');
-          faceCameraSettings.setPiWebcamBase(cleanGw);
-          ptzCameraService.setBase(`${cleanGw}/camera`);
-          return cleanGw;
-        } else {
-          localStorage.removeItem('qalqon_gateway_url');
-        }
+        const cleanGw = savedGw.trim().replace(/\/+$/, '');
+        faceCameraSettings.setPiWebcamBase(cleanGw);
+        ptzCameraService.setBase(`${cleanGw}/camera`);
+        return cleanGw;
       }
       const savedIp = localStorage.getItem('qalqon_pi_ip');
-      if (savedIp && savedIp.trim() && !savedIp.includes('.trycloudflare.com')) {
+      if (savedIp && savedIp.trim() && !protocol.startsWith('https')) {
         return `http://${savedIp.trim()}:8000`;
       }
     } catch {}
 
-    // 3. GitHub Pages bo'lsa avtomatik HTTPS VPS Cloud Hub (https://jarvis.nspi.uz)
+    // 3. GitHub Pages bo'lsa
     if (hostname.endsWith('.github.io')) {
       const savedGw = localStorage.getItem('qalqon_gateway_url');
-      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('https://') && !savedGw.includes('.trycloudflare.com')) {
+      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('https://')) {
         const clean = savedGw.trim().replace(/\/+$/, '');
         faceCameraSettings.setPiWebcamBase(clean);
         ptzCameraService.setBase(`${clean}/camera`);
         return clean;
       }
-      const vpsHub = 'https://jarvis.nspi.uz';
-      faceCameraSettings.setPiWebcamBase(vpsHub);
-      ptzCameraService.setBase(`${vpsHub}/camera`);
-      return vpsHub;
+      return '';
     }
 
     if (port === '5173' || port === '4173') return `http://${hostname}:8000`;

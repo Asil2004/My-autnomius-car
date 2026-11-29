@@ -26,7 +26,7 @@ export const DEFAULT_PTZ_BASE = (() => {
   if (hostname.endsWith('.github.io')) {
     const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
     if (savedGw && savedGw.trim().startsWith('https://')) return `${savedGw.trim().replace(/\/+$/, '')}/camera`;
-    return 'https://jarvis.nspi.uz/camera';
+    return '';
   }
   // VPS HTTPS domen (https://qalqon.uz/camera) va Pi 5 Yagona Gateway (:8000/camera)
   if (protocol === 'https:' || protocol === 'http:') {

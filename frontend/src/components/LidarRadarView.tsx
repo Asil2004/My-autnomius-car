@@ -44,43 +44,71 @@ export const LidarRadarView: React.FC = () => {
   // Brauzer imkoniyatlari
   const capabilities = useRef(lidarSerialService.getCapabilities()).current;
 
-  // WebSocket URL (Raspberry Pi 5 yoki PC)
+  // WebSocket URL (Cloudflare HTTPS Gateway yoki lokal Pi 5)
   const [wsUrl, setWsUrl] = useState<string>(() => {
     if (typeof window !== 'undefined') {
-      const { hostname, host } = window.location;
-      if (hostname.includes('nspi.uz')) {
-        const oldLidar = localStorage.getItem('qalqon_lidar_ws');
-        if (oldLidar && oldLidar.includes('.trycloudflare.com')) {
-          localStorage.removeItem('qalqon_lidar_ws');
+      const { hostname, host, search, protocol } = window.location;
+      const isHttps = protocol === 'https:';
+
+      // 0. URL parametri ?gw=...
+      try {
+        const sp = new URLSearchParams(search);
+        const urlGw = sp.get('gw');
+        if (urlGw) {
+          const cleanGw = urlGw.trim().replace(/\/+$/, '');
+          const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
+          return cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
         }
+      } catch {}
+
+      // 1. nspi.uz domeni
+      if (hostname.includes('nspi.uz')) {
         return `wss://${host}/ws`;
       }
+
+      // 2. localStorage gateway
+      const savedGw = localStorage.getItem('qalqon_gateway_url');
+      if (savedGw && savedGw.trim().startsWith('http')) {
+        const cleanGw = savedGw.trim().replace(/\/+$/, '');
+        const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
+        return cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
+      }
+
+      // 3. localStorage dan saqlangan WebSocket
+      const savedWs = localStorage.getItem('qalqon_lidar_ws');
+      if (savedWs && savedWs.trim()) {
+        const cleanWs = savedWs.trim();
+        // HTTPS sahifada faqat wss:// ruxsat etiladi (Mixed Content xatosini oldini olish)
+        if (!isHttps || cleanWs.startsWith('wss://')) {
+          return cleanWs;
+        }
+      }
+
+      // 4. Lokal Wi-Fi IP (faqat HTTP bo'lsa)
+      const piIp = localStorage.getItem('qalqon_pi_ip');
+      if (piIp && !isHttps) return `ws://${piIp}:8000/ws`;
+
+      // 5. GitHub Pages bo'lsa va hali gateway bo'lmasa
+      if (hostname.endsWith('.github.io')) {
+        return '';
+      }
+
+      return `${isHttps ? 'wss' : 'ws'}://${host}${host.includes(':') ? '' : ':8000'}/ws`;
     }
-    const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
-    if (savedGw && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
-      const cleanGw = savedGw.trim().replace(/\/+$/, '');
-      const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
-      return cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
-    }
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('qalqon_lidar_ws') : null;
-    if (saved && !saved.includes('.trycloudflare.com')) return saved;
-    const piIp = typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null;
-    if (piIp && !piIp.includes('.trycloudflare.com')) return `ws://${piIp}:8000/ws`;
-    const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    return `${isHttps ? 'wss' : 'ws'}://${host}${host.includes(':') ? '' : ':8000'}/ws`;
+    return '';
   });
 
   // Gateway yangilanganda wsUrl ni avtomatik sinxronlash
   useEffect(() => {
     const syncWithGateway = () => {
       try {
-        if (typeof window !== 'undefined' && window.location.hostname.includes('nspi.uz')) {
+        if (typeof window === 'undefined') return;
+        if (window.location.hostname.includes('nspi.uz')) {
           setWsUrl(`wss://${window.location.host}/ws`);
           return;
         }
-        const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
-        if (savedGw && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
+        const savedGw = localStorage.getItem('qalqon_gateway_url');
+        if (savedGw && savedGw.trim().startsWith('http')) {
           const cleanGw = savedGw.trim().replace(/\/+$/, '');
           const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
           const targetWs = cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
@@ -91,7 +119,11 @@ export const LidarRadarView: React.FC = () => {
     syncWithGateway();
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', syncWithGateway);
-      return () => window.removeEventListener('storage', syncWithGateway);
+      window.addEventListener('qalqon_gateway_updated', syncWithGateway);
+      return () => {
+        window.removeEventListener('storage', syncWithGateway);
+        window.removeEventListener('qalqon_gateway_updated', syncWithGateway);
+      };
     }
   }, []);
 
@@ -743,23 +775,41 @@ export const LidarRadarView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const host = typeof window !== 'undefined' && window.location.host ? window.location.host : 'jarvis.nspi.uz';
-                      const u = `wss://${host}/ws`;
-                      setWsUrl(u);
-                      if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', u);
+                      const gw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
+                      if (gw && gw.trim().startsWith('http')) {
+                        const cleanGw = gw.trim().replace(/\/+$/, '');
+                        const u = cleanGw.replace(/^https?:\/\//i, cleanGw.startsWith('https://') ? 'wss://' : 'ws://') + '/ws';
+                        setWsUrl(u);
+                        if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', u);
+                      } else {
+                        const inputGw = window.prompt("Raspberry Pi Cloudflare Gateway URL kiriting (Masalan: https://xxx.trycloudflare.com):");
+                        if (inputGw && inputGw.trim()) {
+                          const cleanGw = inputGw.trim().replace(/\/+$/, '');
+                          const u = cleanGw.replace(/^https?:\/\//i, cleanGw.startsWith('https://') ? 'wss://' : 'ws://') + '/ws';
+                          setWsUrl(u);
+                          if (typeof window !== 'undefined') {
+                            localStorage.setItem('qalqon_gateway_url', cleanGw);
+                            localStorage.setItem('qalqon_lidar_ws', u);
+                            window.dispatchEvent(new CustomEvent('qalqon_gateway_updated', { detail: cleanGw }));
+                          }
+                        }
+                      }
                     }}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-police-blue/20 hover:bg-police-blue/40 text-police-cyan border border-police-cyan/30 flex items-center gap-1 transition-all"
+                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 transition-all"
                   >
-                    🌐 Jarvis Cloud (WSS)
+                    ☁️ Cloud Gateway (WSS)
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setWsUrl('ws://192.168.1.10:8000/ws');
+                      const piIp = typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null;
+                      const target = piIp ? `ws://${piIp}:8000/ws` : 'ws://localhost:8000/ws';
+                      setWsUrl(target);
+                      if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', target);
                     }}
                     className="text-[10px] font-mono px-2 py-0.5 rounded bg-tactical-800 hover:bg-tactical-700 text-slate-300 border border-tactical-600 flex items-center gap-1 transition-all"
                   >
-                    📶 Pi Lokal (192.168.1.10)
+                    📶 Pi Lokal (Wi-Fi)
                   </button>
                 </div>
 

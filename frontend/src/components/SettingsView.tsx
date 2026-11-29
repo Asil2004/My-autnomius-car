@@ -18,6 +18,7 @@ import { tacticalAudio } from '../services/audioService';
 import { PtzCameraCard } from './PtzCameraCard';
 import { FaceCameraCard } from './FaceCameraCard';
 import { CamLinkCard } from './CamLinkCard';
+import { GatewayCard } from './GatewayCard';
 
 export const SettingsView: React.FC = () => {
   const { esp32Ip, setEsp32Ip, esp32Enabled, setEsp32Enabled } = useRobot();
@@ -82,6 +83,7 @@ export const SettingsView: React.FC = () => {
           shu kod bir xil bo'lgan barcha qurilmalarga uzatiladi */}
       <CamLinkCard />
 
+      <GatewayCard />
       <FaceCameraCard />
       <PtzCameraCard />
 
