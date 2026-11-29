@@ -296,6 +296,20 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (typeof window === 'undefined') return '';
     const { protocol, hostname, port, origin, search } = window.location;
 
+    // 0. jarvis.nspi.uz yoki boshqa nspi.uz domenlari: Har doim origin ga ulanadi
+    if (hostname.includes('nspi.uz')) {
+      try {
+        localStorage.setItem('qalqon_gateway_url', origin);
+        const oldLidar = localStorage.getItem('qalqon_lidar_ws');
+        if (oldLidar && oldLidar.includes('.trycloudflare.com')) {
+          localStorage.removeItem('qalqon_lidar_ws');
+        }
+      } catch {}
+      faceCameraSettings.setPiWebcamBase(origin);
+      ptzCameraService.setBase(`${origin}/camera`);
+      return origin;
+    }
+
     // 1. URL parametridan ?ip=10.23.21.132 yoki ?gw=https://...trycloudflare.com
     try {
       const sp = new URLSearchParams(search);
@@ -318,23 +332,29 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     } catch {}
 
-    // 2. localStorage dan saqlangan Gateway yoki Pi IP
+    // 2. localStorage dan saqlangan Gateway yoki Pi IP (eskirgan Cloudflare tozalanadi)
     try {
       const savedGw = localStorage.getItem('qalqon_gateway_url');
       if (savedGw && savedGw.trim() && savedGw.trim().startsWith('http')) {
-        const cleanGw = savedGw.trim().replace(/\/+$/, '');
-        faceCameraSettings.setPiWebcamBase(cleanGw);
-        ptzCameraService.setBase(`${cleanGw}/camera`);
-        return cleanGw;
+        if (!savedGw.includes('.trycloudflare.com') || hostname.includes('.trycloudflare.com')) {
+          const cleanGw = savedGw.trim().replace(/\/+$/, '');
+          faceCameraSettings.setPiWebcamBase(cleanGw);
+          ptzCameraService.setBase(`${cleanGw}/camera`);
+          return cleanGw;
+        } else {
+          localStorage.removeItem('qalqon_gateway_url');
+        }
       }
       const savedIp = localStorage.getItem('qalqon_pi_ip');
-      if (savedIp && savedIp.trim()) return `http://${savedIp.trim()}:8000`;
+      if (savedIp && savedIp.trim() && !savedIp.includes('.trycloudflare.com')) {
+        return `http://${savedIp.trim()}:8000`;
+      }
     } catch {}
 
     // 3. GitHub Pages bo'lsa default lokal Raspberry Pi IP (10.23.21.132:8000)
     if (hostname.endsWith('.github.io')) {
       const savedGw = localStorage.getItem('qalqon_gateway_url');
-      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('http')) {
+      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
         return savedGw.trim().replace(/\/+$/, '');
       }
       return 'http://10.23.21.132:8000';
@@ -396,6 +416,16 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             } else if (!j?.cloud_relay && (j?.esp32?.serial_connected || j?.arduino?.connected || j?.time)) {
               setEsp32Connected(true);
               setEsp32Status(j?.esp32?.serial_connected ? 'ONLINE (PI USB)' : 'ONLINE (PI)');
+            }
+            if (j?.mode && typeof j.mode === 'string') {
+              setPatrolModeState(j.mode.toUpperCase() as PatrolMode);
+            }
+            if (typeof j?.strobe === 'boolean') {
+              strobeRef.current = j.strobe;
+              setStrobeActive(j.strobe);
+            }
+            if (typeof j?.siren === 'boolean') {
+              setSirenActive(j.siren);
             }
           }
         } catch {}
@@ -592,7 +622,37 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [sirenTone, setSirenToneState] = useState<SirenTone | null>(null);
   const sirenToneRef = useRef<SirenTone | null>(null);
   const sirenCmdAtRef = useRef(0);
-  const [patrolMode, setPatrolMode] = useState<PatrolMode>('MANUAL');
+  const [patrolMode, setPatrolModeState] = useState<PatrolMode>('MANUAL');
+  const patrolModeRef = useRef<PatrolMode>('MANUAL');
+  patrolModeRef.current = patrolMode;
+
+  const setPatrolMode = useCallback((mode: PatrolMode) => {
+    setPatrolModeState(mode);
+    patrolModeRef.current = mode;
+    addLogRef.current('AI', 'info', `Avtonom rejim: ${mode}`);
+
+    // 1. WebSocket orqali VPS Hub / Pi 5 ga jo'natish
+    lidarSerialService.sendWsJson({ type: 'patrol_mode', mode });
+
+    // 2. HTTP REST orqali jo'natish
+    try {
+      const gw = getGatewayBase();
+      if (gw) {
+        fetch(`${gw}/api/patrol/mode?mode=${mode}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        }).catch(() => {});
+      }
+    } catch {}
+
+    // 3. MQTT orqali jo'natish
+    try {
+      if (mqttClientRef.current) {
+        mqttClientRef.current.publish('qalqon/robot/cmd', `MODE_${mode}`);
+      }
+    } catch {}
+  }, [getGatewayBase]);
 
   // LiDAR ma'lumoti LiDAR bo'limida Web Serial orqali to'g'ridan-to'g'ri o'qiladi (lidarSerialService)
 
@@ -799,6 +859,11 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStrobeActive(next);
     tacticalAudio.playClick();
     sendRawToESP32(next ? 'STROBE_ON' : 'STROBE_OFF');
+    lidarSerialService.sendWsJson({ type: 'strobe', state: next });
+    try {
+      const gw = getGatewayBase();
+      if (gw) fetch(`${gw}/strobe?state=${next ? '1' : '0'}`, { method: 'POST' }).catch(() => {});
+    } catch {}
     addLog('SYSTEM', next ? 'warn' : 'info', `Migalka (stroboskop): ${next ? 'YOQILDI' : "O'CHIRILDI"}`);
   };
 
@@ -840,6 +905,11 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSirenToneState(next);
       setSirenActive(!!next);
       sirenCmdAtRef.current = Date.now();
+      lidarSerialService.sendWsJson({ type: 'siren', state: !!next, tone: next });
+      try {
+        const gw = getGatewayBase();
+        if (gw) fetch(`${gw}/siren?state=${next ? '1' : '0'}${next ? `&tone=${next}` : ''}`, { method: 'POST' }).catch(() => {});
+      } catch {}
       void operatorCalls.sendCommand(robotId, { type: 'siren', tone: next }).then((ok) => {
         addLog('SYSTEM', ok ? 'warn' : 'error', ok ? `Sirena ${robotId} robotida: ${next ? `${next} — ${SIREN_TONE_NAMES[next]}` : "o'chirildi"}` : "Sirena buyrug'i yuborilmadi (aloqa yo'q)");
       });
@@ -925,6 +995,11 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Qo'lda buyruq (joystik, klaviatura, ovoz) GPS avtopilotni darhol bekor qiladi
     if (!autopilotService.isSending() && autopilotService.getState().active) {
       autopilotService.stop('Qo‘lda boshqaruv: avtopilot o‘chirildi');
+    }
+
+    // Qo'lda buyruq kelsa va robot avtonom rejimda bo'lsa -> zudlik bilan MANUAL ga o'tish
+    if (cmd !== 'S' && patrolModeRef.current !== 'MANUAL') {
+      setPatrolMode('MANUAL');
     }
 
     // Taktil chiziq yordamchi rejimida qo'lda chapga/o'ngga burilish xavfsizlik tekshiruvi:

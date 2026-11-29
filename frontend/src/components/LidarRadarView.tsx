@@ -46,8 +46,18 @@ export const LidarRadarView: React.FC = () => {
 
   // WebSocket URL (Raspberry Pi 5 yoki PC)
   const [wsUrl, setWsUrl] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const { hostname, host } = window.location;
+      if (hostname.includes('nspi.uz')) {
+        const oldLidar = localStorage.getItem('qalqon_lidar_ws');
+        if (oldLidar && oldLidar.includes('.trycloudflare.com')) {
+          localStorage.removeItem('qalqon_lidar_ws');
+        }
+        return `wss://${host}/ws`;
+      }
+    }
     const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
-    if (savedGw && savedGw.trim().startsWith('http')) {
+    if (savedGw && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
       const cleanGw = savedGw.trim().replace(/\/+$/, '');
       const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
       return cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
@@ -57,15 +67,20 @@ export const LidarRadarView: React.FC = () => {
     const piIp = typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null;
     if (piIp && !piIp.includes('.trycloudflare.com')) return `ws://${piIp}:8000/ws`;
     const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-    return `ws://${host}:8000/ws`;
+    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    return `${isHttps ? 'wss' : 'ws'}://${host}${host.includes(':') ? '' : ':8000'}/ws`;
   });
 
   // Gateway yangilanganda wsUrl ni avtomatik sinxronlash
   useEffect(() => {
     const syncWithGateway = () => {
       try {
+        if (typeof window !== 'undefined' && window.location.hostname.includes('nspi.uz')) {
+          setWsUrl(`wss://${window.location.host}/ws`);
+          return;
+        }
         const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
-        if (savedGw && savedGw.trim().startsWith('http')) {
+        if (savedGw && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
           const cleanGw = savedGw.trim().replace(/\/+$/, '');
           const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
           const targetWs = cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
@@ -223,14 +238,28 @@ export const LidarRadarView: React.FC = () => {
       if (cleanUrl !== wsUrl) setWsUrl(cleanUrl);
       const res = await lidarSerialService.pingPiStatus(cleanUrl);
       if (res.ok && res.status) {
-        setPiPingStatus({
-          ok: true,
-          text: `Pi Aloqada! Sensor: ${res.status.port || '/dev/ttyUSB0'} (${res.status.status || 'ONLINE'}, ${res.status.rate_hz || 10} Hz)`
-        });
+        const s = res.status;
+        const isRobotOnline = s.robot_online || s.status === 'ONLINE';
+        if (isRobotOnline) {
+          setPiPingStatus({
+            ok: true,
+            text: `✅ Pi 5 Aloqada! Sensor: ${s.port || '/dev/ttyUSB0'} (Rejim: ${s.mode || 'MANUAL'}, ${s.rate_hz || 10} Hz)`
+          });
+        } else if (s.cloud_relay) {
+          setPiPingStatus({
+            ok: false,
+            text: `⚠️ Cloud Server (${cleanUrl}) faol, lekin Pi 5 hali ulanmagan. Pi 5 da 'sudo bash start_brain.sh' yoki vps_uplink ni ishga tushiring.`
+          });
+        } else {
+          setPiPingStatus({
+            ok: true,
+            text: `Pi Aloqada! Holat: ${s.status || 'ONLINE'}`
+          });
+        }
       } else {
         setPiPingStatus({
           ok: false,
-          text: `Pi bilan aloqa yo'q: ${res.error || 'Ulanib bo‘lmadi'}. Cloudflare havolasini tekshiring yoki terminaldagi yangi HTTPS havolani kiriting.`
+          text: `Pi 5 bilan aloqa yo'q: ${res.error || 'Ulanib bo‘lmadi'}. Server manzilini tekshiring yoki Pi 5 terminalida 'sudo bash start_brain.sh' ishga tushganligiga ishonch hosil qiling.`
         });
       }
     } catch (err: any) {
@@ -767,8 +796,8 @@ export const LidarRadarView: React.FC = () => {
                       <b className="text-police-cyan">B) Raspberry Pi 5 orqali simsiz (Tavsiya etiladi):</b>
                       <ol className="list-decimal list-inside mt-1 space-y-1 text-slate-400">
                         <li>LiDAR ni Pi 5 USB portiga ulang (CP2102 avtomatik <code>/dev/ttyUSB0</code> bo'ladi).</li>
-                        <li>Pi 5 terminalida: <code>python lidar_bridge_server.py</code></li>
-                        <li>Planshetda yuqoridagi maydonga Pi IP sini yozib <b>"Tekshirish"</b> va <b>"Ulash"</b> ni bosing.</li>
+                        <li>Pi 5 terminalida: <code>sudo bash start_brain.sh</code></li>
+                        <li>Planshetda yuqoridagi maydonda <b>"Tekshirish"</b> va <b>"Ulash"</b> ni bosing.</li>
                       </ol>
                     </div>
                   </div>

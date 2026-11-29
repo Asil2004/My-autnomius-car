@@ -4,7 +4,7 @@
 # =============================================================================
 
 echo "=========================================================="
-echo "🛡️ QALQON AMR — RASPBERRY PI 4 TIZIMI ISHGA TUSHMOQDA..."
+echo "🛡️ QALQON AMR — RASPBERRY PI 5 TIZIMI ISHGA TUSHMOQDA..."
 echo "=========================================================="
 
 # 1. Eski barcha jarayonlarni to'xtatish va portlarni bo'shatish
@@ -12,6 +12,7 @@ echo "[1/4] Eski jarayonlar va portlar tozalanmoqda..."
 pkill -9 -f "qalqon_brain" 2>/dev/null || true
 pkill -9 -f "ptz_camera_launcher" 2>/dev/null || true
 pkill -9 -f "camera_server" 2>/dev/null || true
+pkill -9 -f "vps_uplink" 2>/dev/null || true
 pkill -9 -f "start_tunnel" 2>/dev/null || true
 pkill -9 -f "cloudflared" 2>/dev/null || true
 pkill -9 -f "uvicorn" 2>/dev/null || true
@@ -47,9 +48,17 @@ if [ -f "ptz_camera_launcher.py" ]; then
     sleep 1
 fi
 
-# 6. Cloudflare HTTPS Tunnelni orqa fonda ishga tushirish (WebXR va GitHub Pages uchun)
+# 6. VPS Cloud Uplink (jarvis.nspi.uz ga to'g'ridan-to'g'ri WSS 443 ulanish)
+VPS_TARGET="${QALQON_VPS_URL:-https://jarvis.nspi.uz}"
+if [ -f "vps_uplink.py" ]; then
+    echo "[!] VPS Cloud Uplink ($VPS_TARGET) orqa fonda ishga tushirilmoqda..."
+    QALQON_VPS_URL="$VPS_TARGET" python3 vps_uplink.py &
+    sleep 1
+fi
+
+# 7. Cloudflare HTTPS Tunnel (ixtiyoriy zaxira)
 if [ -f "start_tunnel.sh" ]; then
-    echo "[!] Cloudflare HTTPS Tunnel (WebXR uchun) orqa fonda ishga tushirilmoqda..."
+    echo "[!] Cloudflare HTTPS Tunnel (Zaxira) orqa fonda ishga tushirilmoqda..."
     bash start_tunnel.sh &
     sleep 2
 elif [ -f "start_tunnel.py" ]; then
@@ -57,5 +66,5 @@ elif [ -f "start_tunnel.py" ]; then
     sleep 2
 fi
 
-# 7. Asosiy Robot Miya Dasturini ishga tushirish (8000)
+# 8. Asosiy Robot Miya Dasturini ishga tushirish (8000)
 python3 qalqon_brain.py

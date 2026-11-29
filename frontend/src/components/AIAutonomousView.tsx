@@ -32,6 +32,12 @@ export const AIAutonomousView: React.FC = () => {
       icon: Footprints,
     },
     {
+      id: 'LANE',
+      name: 'CHIZIQ VA YO\'L PATRUL (OpenCV)',
+      desc: 'Frontal kamera orqali yo\'l chizig\'ini aniqlab avtomat yo\'nalish saqlash',
+      icon: Layers,
+    },
+    {
       id: 'SENTRY_STATIONARY',
       name: 'STATSIONAR KUZATUV (SENTRY)',
       desc: 'Bir nuqtada turib 360° PTZ va AI orqali piyodalar hamda qoidabuzarliklarni nazorat qilish',
@@ -109,8 +115,27 @@ export const AIAutonomousView: React.FC = () => {
       {/* TAB CONTENT: Ovozli muloqot, robot yuzi sozlamalari va API kalitlari (bosh sahifadan ko'chirilgan) */}
       {activeTab === 'voice' && <VoiceAssistantPanel />}
 
+      {/* Avtonom Rejim Failsafe Stop Paneli */}
+      {patrolMode !== 'MANUAL' && (
+        <div className="p-3 bg-amber-950/40 border border-amber-500/60 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-pulse">
+          <div className="flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-amber-400" />
+            <div>
+              <span className="text-xs font-mono font-bold text-amber-300">AVTONOM REJIM FAOL: {patrolMode}</span>
+              <p className="text-[11px] text-slate-300 font-mono">Robot o'zi boshqarilmoqda. To'xtatish uchun Stop tugmasini bosing yoki pultni qimirlating.</p>
+            </div>
+          </div>
+          <button
+            onClick={() => setPatrolMode('MANUAL')}
+            className="w-full sm:w-auto px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-mono font-bold text-xs rounded-lg shadow-lg shadow-rose-900/50 flex items-center justify-center gap-2 transition-all active:scale-95"
+          >
+            <span>🛑 QO'LDA BOSHQARUVGA O'TISH (STOP)</span>
+          </button>
+        </div>
+      )}
+
       {/* Patrol Mode Switcher Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {modes.map((m) => {
           const Icon = m.icon;
           const isActive = patrolMode === m.id;

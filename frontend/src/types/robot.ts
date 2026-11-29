@@ -82,7 +82,7 @@ export interface LidarInfo {
   status: 'ONLINE' | 'SCANNING' | 'STANDBY' | 'ERROR';
 }
 
-export type PatrolMode = 'AUTONOMOUS' | 'MANUAL' | 'GAP_FOLLOW' | 'SENTRY_STATIONARY';
+export type PatrolMode = 'AUTONOMOUS' | 'MANUAL' | 'GAP_FOLLOW' | 'SENTRY_STATIONARY' | 'LANE';
 
 export interface SystemStatus {
   /** Oxirgi xavfsizlik ogohlantirishi (masalan kamera to'siqni yaqin ko'rdi) */

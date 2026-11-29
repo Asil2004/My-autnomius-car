@@ -209,44 +209,147 @@ LOCAL_IPS = get_all_local_ips()
 PRIMARY_IP = LOCAL_IPS[0] if LOCAL_IPS else "127.0.0.1"
 
 # --------------------------------------------------------------------------
-# To'siqqa Reaksiya va Xavfsizlik Nazorati (Safety Supervisor Loop)
+# To'siqqa Reaksiya, Xavfsizlik va Avtopilot Nazorati (Safety & Autopilot Loop)
 # --------------------------------------------------------------------------
+def compute_gap_follow_target(scan_distances, fov_half_deg=75, min_clear_dist=0.60):
+    """
+    F1TENTH Reactive Gap-Follow algoritmi:
+    Oldingi 150° (-75° .. +75°) LiDAR nurlaridan
+    eng keng va chuqur bo'sh yo'lak (gap) markazini hisoblaydi.
+    Qaytaradi: (target_angle_deg, avg_depth_m)
+    """
+    if not scan_distances or len(scan_distances) < 360:
+        return 0, 9.9
+
+    angles = []
+    for deg in range(-fov_half_deg, fov_half_deg + 1):
+        idx = (deg % 360 + 360) % 360
+        d = scan_distances[idx] if idx < len(scan_distances) else 0.0
+        angles.append((deg, d))
+
+    gaps = []
+    cur_gap = []
+    for deg, d in angles:
+        if d >= min_clear_dist:
+            cur_gap.append((deg, d))
+        else:
+            if cur_gap:
+                gaps.append(cur_gap)
+                cur_gap = []
+    if cur_gap:
+        gaps.append(cur_gap)
+
+    if not gaps:
+        return None, 0.0
+
+    # Eng katta va chuqur yo'lakni tanlaymiz
+    best_gap = max(gaps, key=lambda g: len(g) * (sum(d for _, d in g) / len(g)))
+    mid_deg = best_gap[len(best_gap) // 2][0]
+    avg_depth = sum(d for _, d in best_gap) / len(best_gap)
+    return mid_deg, avg_depth
+
 def safety_supervisor_loop():
     """
-    To'siq nazorati:
-    1. LiDAR va Sonar datchiklaridan old masofani doimiy o'lchaydi.
-    2. Agar to'siq < 0.45m bo'lsa:
-       - Agar robot 'F' (oldinga) ketayotgan bo'lsa, avtomatik 'S' (tormoz) beradi.
-       - 'F' buyrug'ini qulflaydi.
-       - Lekin orqaga (B), chapga (L), o'ngga (R), strafe (Q, E) yo'llari ochiq turadi.
+    QALQON - Avtonom Xavfsizlik, To'siqlardan Qochish va Avtopilot Nazoratchisi (Supervisor)
+    20 Hz chastotada (har 50 ms) ishlaydi:
+       - MANUAL: To'siq nazorati (is_hazard paytida oldinga 'F' ni bloklaydi)
+       - AUTONOMOUS: 360° LiDAR asosida avtonom xavfsiz patrullik
+       - GAP_FOLLOW: F1TENTH reaktiv bo'sh yo'lak algoritmi
+       - LANE: Sariq taktil / yo'l chizig'i bo'ylab harakat
+       - SENTRY_STATIONARY: Statsionar 360° perimetr kuzatuvi
     """
     global patrol_mode
     while True:
-        front_blocked = lidar.is_front_blocked(safe_distance=0.45)
-        
-        if arduino.is_hardware:
-            sonar_front = arduino.get_sonars().get("front", 99)
-            is_hazard = front_blocked or (sonar_front <= 25) or arduino.obstacle_warning
-        else:
-            is_hazard = front_blocked or (obstacle_override_distance is not None and obstacle_override_distance <= 0.45)
-            arduino.set_sim_obstacle(is_hazard)
-
-        # Agar oldinga ketayotgan paytda to'siq chiqsa -> Favqulodda tormoz!
-        if is_hazard and arduino.last_cmd in ('F', 'G', 'I'):
-            arduino.send_command('S')
-            sonar_val = arduino.get_sonars().get("front", 18)
-            arduino._add_log(f"🚨 TAZYIQ: Oldinda to'siq ({sonar_val} sm)! Avto-tormoz ishga tushdi.")
-            print(f"[Xavfsizlik Nazorati] 🚨 To'siq aniqlandi ({sonar_val} sm)! Oldinga harakat to'xtatildi.")
-
-        # Avto-yo'lak (Chiziq / Taktil sariq yo'lak bo'ylab avtonom harakat)
-        elif camera.main_camera.auto_lane and patrol_mode == "LANE":
-            if not is_hazard:
-                lane_cmd = camera.main_camera.recommended_cmd
-                if lane_cmd in ('F', 'L', 'R', 'S'):
-                    arduino.send_command(lane_cmd)
-                    watchdog.feed_heartbeat("LANE_AUTOPILOT")
+        try:
+            front_blocked = lidar.is_front_blocked(safe_distance=0.45)
+            
+            if arduino.is_hardware:
+                sonar_front = arduino.get_sonars().get("front", 99)
+                is_hazard = front_blocked or (sonar_front <= 25) or arduino.obstacle_warning
             else:
+                is_hazard = front_blocked or (obstacle_override_distance is not None and obstacle_override_distance <= 0.45)
+                arduino.set_sim_obstacle(is_hazard)
+
+            # 1. Favqulodda to'siq tormozi (Barcha harakatlanayotgan rejimlarda)
+            if is_hazard and arduino.last_cmd in ('F', 'G', 'I'):
                 arduino.send_command('S')
+                sonar_val = arduino.get_sonars().get("front", 18) if arduino.is_hardware else 18
+                arduino._add_log(f"🚨 TAZYIQ: Oldinda to'siq ({sonar_val} sm)! Avto-tormoz ishga tushdi.")
+
+            # 2. GAP_FOLLOW (F1TENTH bo'sh yo'lak algoritmi)
+            elif patrol_mode == "GAP_FOLLOW":
+                watchdog.feed_heartbeat("GAP_FOLLOW")
+                if is_hazard:
+                    sectors = lidar.get_sectors()
+                    left_d = sectors.get("left", 0.0)
+                    right_d = sectors.get("right", 0.0)
+                    if left_d > right_d and left_d > 0.45:
+                        arduino.send_command('L')
+                    elif right_d >= left_d and right_d > 0.45:
+                        arduino.send_command('R')
+                    else:
+                        arduino.send_command('B')
+                    time.sleep(0.2)
+                else:
+                    target_deg, avg_depth = compute_gap_follow_target(lidar.scan_distances, fov_half_deg=75, min_clear_dist=0.60)
+                    if target_deg is None or avg_depth < 0.45:
+                        arduino.send_command('B')
+                        time.sleep(0.25)
+                    elif -18 <= target_deg <= 18:
+                        arduino.send_command('F')
+                    elif target_deg < -18:
+                        arduino.send_command('L')
+                    else:
+                        arduino.send_command('R')
+
+            # 3. AUTONOMOUS (To'liq avtonom SLAM patrullik)
+            elif patrol_mode == "AUTONOMOUS":
+                watchdog.feed_heartbeat("AUTONOMOUS_PATROL")
+                sectors = lidar.get_sectors()
+                front_d = sectors.get("front", 9.9)
+                left_d = sectors.get("left", 9.9)
+                right_d = sectors.get("right", 9.9)
+                rear_d = sectors.get("rear", 9.9)
+
+                if not is_hazard and front_d > 0.60:
+                    arduino.send_command('F')
+                else:
+                    if left_d > right_d and left_d > 0.55:
+                        arduino.send_command('L')
+                        time.sleep(0.25)
+                    elif right_d >= left_d and right_d > 0.55:
+                        arduino.send_command('R')
+                        time.sleep(0.25)
+                    elif rear_d > 0.45:
+                        arduino.send_command('B')
+                        time.sleep(0.3)
+                        arduino.send_command('L' if left_d >= right_d else 'R')
+                        time.sleep(0.25)
+                    else:
+                        arduino.send_command('S')
+
+            # 4. LANE (Sariq taktil / chiziq kuzatuvchisi)
+            elif patrol_mode == "LANE":
+                watchdog.feed_heartbeat("LANE_AUTOPILOT")
+                if not is_hazard:
+                    lane_cmd = camera.main_camera.recommended_cmd if hasattr(camera, "main_camera") else 'S'
+                    if lane_cmd in ('F', 'L', 'R', 'S'):
+                        arduino.send_command(lane_cmd)
+                else:
+                    arduino.send_command('S')
+
+            # 5. SENTRY_STATIONARY (Statsionar kuzatuv)
+            elif patrol_mode == "SENTRY_STATIONARY":
+                watchdog.feed_heartbeat("SENTRY_MODE")
+                if arduino.last_cmd not in ('S', 'STOP'):
+                    arduino.send_command('S')
+
+            # 6. MANUAL (Qo'lda boshqaruv)
+            elif patrol_mode == "MANUAL":
+                pass
+
+        except Exception:
+            pass
 
         time.sleep(0.08)
 
@@ -284,11 +387,22 @@ def start_mqtt_bridge():
             print(f"⚠️ [MQTT] Ulanish xatosi (kod {rc})")
 
     def on_message(c, userdata, msg):
+        global patrol_mode, strobe_active
         try:
             payload = msg.payload.decode("utf-8", errors="ignore").strip()
             # print(f"📡 [MQTT BUYRUQ]: {payload} (Topic: {msg.topic})")
             if msg.topic == cmd_topic:
-                if payload.startswith("J:"):
+                if payload.startswith("MODE_"):
+                    m = payload[5:].strip().upper()
+                    if m in ("MANUAL", "AUTONOMOUS", "GAP_FOLLOW", "SENTRY_STATIONARY", "LANE"):
+                        patrol_mode = m
+                        if m in ("MANUAL", "SENTRY_STATIONARY"):
+                            arduino.send_command('S')
+                        arduino._add_log(f"🛡️ Patrul rejimi (MQTT): {patrol_mode}")
+                elif payload.startswith("STROBE_"):
+                    strobe_active = (payload == "STROBE_ON")
+                    arduino.send_command(payload)
+                elif payload.startswith("J:"):
                     # Analog joystik: "J:x,y"
                     parts = payload[2:].split(",")
                     if len(parts) == 2:
@@ -728,6 +842,46 @@ def lane_status():
         "line_found": camera.main_camera.line_found
     }
 
+@app.api_route("/api/patrol/mode", methods=["GET", "POST"])
+async def set_or_get_patrol_mode(request: Request, mode: Optional[str] = None):
+    """
+    QALQON Avtonom Patrul Rejimini o'rnatish va holatini olish:
+    - MANUAL: Operator to'liq qo'lda boshqaradi (to'siq himoyasi bilan)
+    - AUTONOMOUS: 360° LiDAR va datchiklar asosida to'liq avtonom SLAM patrul
+    - GAP_FOLLOW: F1TENTH bo'sh yo'laklarni topib aylanib o'tuvchi avtopilot
+    - SENTRY_STATIONARY: Statsionar turib 360° perimetrni nazorat qiluvchi qorovul
+    - LANE: Kamera orqali sariq taktil chiziq bo'yicha harakat
+    """
+    global patrol_mode
+    if request.method == "POST":
+        try:
+            body = await request.json()
+            if isinstance(body, dict) and "mode" in body:
+                mode = body["mode"]
+        except Exception:
+            pass
+    if mode:
+        m = mode.upper().strip()
+        if m in ("MANUAL", "AUTONOMOUS", "GAP_FOLLOW", "SENTRY_STATIONARY", "LANE"):
+            patrol_mode = m
+            if m == "LANE":
+                if hasattr(camera, "main_camera"):
+                    camera.main_camera.auto_lane = True
+            else:
+                if hasattr(camera, "main_camera"):
+                    camera.main_camera.auto_lane = False
+            if m in ("MANUAL", "SENTRY_STATIONARY"):
+                arduino.send_command('S')
+            arduino._add_log(f"🛡️ Patrul rejimi o'rnatildi: {patrol_mode}")
+            print(f"[Avtonom Boshqaruv] Rejim o'zgartirildi -> {patrol_mode}")
+
+    return {
+        "status": "ok",
+        "mode": patrol_mode,
+        "is_moving": arduino.last_cmd not in ('S', 'STOP') if hasattr(arduino, "last_cmd") else False,
+        "auto_lane": camera.main_camera.auto_lane if hasattr(camera, "main_camera") else False
+    }
+
 @app.get("/api/health")
 def health_check():
     """Tizim holatini tekshirish (OTA avto-yangilanish va watchdog uchun)"""
@@ -958,17 +1112,45 @@ async def websocket_telemetry(ws: WebSocket):
             await asyncio.sleep(0.1)
 
     async def receiver_loop():
+        global patrol_mode, strobe_active, siren_active
         while True:
             try:
                 data = await ws.receive_json()
                 if isinstance(data, dict):
                     m_type = data.get("type", "")
-                    if m_type == "cmd" or "cmd" in data:
+                    if m_type == "patrol_mode" or "patrol_mode" in data or "mode" in data:
+                        m = (data.get("mode") or data.get("patrol_mode") or "").strip().upper()
+                        if m in ("MANUAL", "AUTONOMOUS", "GAP_FOLLOW", "SENTRY_STATIONARY", "LANE"):
+                            patrol_mode = m
+                            if m == "LANE":
+                                if hasattr(camera, "main_camera"):
+                                    camera.main_camera.auto_lane = True
+                            else:
+                                if hasattr(camera, "main_camera"):
+                                    camera.main_camera.auto_lane = False
+                            if m in ("MANUAL", "SENTRY_STATIONARY"):
+                                arduino.send_command('S')
+                            arduino._add_log(f"🛡️ Patrul rejimi (WS): {patrol_mode}")
+                    elif m_type == "strobe":
+                        on_val = data.get("on")
+                        strobe_active = not strobe_active if on_val is None else bool(on_val)
+                        arduino.send_command("STROBE_ON" if strobe_active else "STROBE_OFF")
+                        arduino._add_log(f"Stroboskop (WS): {'YOQILDI' if strobe_active else 'O`CHIRILDI'}")
+                    elif m_type == "siren":
+                        siren_active = not siren_active
+                        arduino.send_command("HORN_ON" if siren_active else "HORN_OFF")
+                    elif m_type == "cmd" or "cmd" in data:
                         c = str(data.get("cmd", "S")).strip().upper()
+                        if c in ('F', 'B', 'L', 'R', 'Q', 'E') and patrol_mode != "MANUAL":
+                            patrol_mode = "MANUAL"
+                            arduino._add_log("Operator qo'lda boshqaruvga o'tdi (MANUAL)")
                         arduino.send_command(c)
                     elif m_type == "joystick" or ("x" in data and "y" in data):
                         x = int(data.get("x", 0))
                         y = int(data.get("y", 0))
+                        if (abs(x) > 15 or abs(y) > 15) and patrol_mode != "MANUAL":
+                            patrol_mode = "MANUAL"
+                            arduino._add_log("Operator qo'lda boshqaruvga o'tdi (MANUAL)")
                         c = joystick_to_discrete(x, y)
                         arduino.send_command(c)
                     elif m_type == "speed" or "speed" in data:

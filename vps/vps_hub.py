@@ -103,6 +103,10 @@ class RobotSlot:
         self.ptz_meta: Dict[str, Any] = {"video": {"running": False, "connected": False, "lenses": 3}, "ptz": True, "ptz_lens": 0}
         self.esp32_meta: Dict[str, Any] = {}
         self.ptz_presets: List[Dict[str, str]] = []
+        self.patrol_mode = "MANUAL"
+        self.strobe = False
+        self.siren = False
+        self.lane_following = False
         self._send_lock = asyncio.Lock()
 
     def push_webcam_frame(self, jpg: bytes):
@@ -319,6 +323,14 @@ async def robot_uplink_ws(websocket: WebSocket):
                             slot.ptz_meta = data["ptz"]
                         if isinstance(data.get("esp32"), dict):
                             slot.esp32_meta = data["esp32"]
+                        if "mode" in data:
+                            slot.patrol_mode = str(data["mode"]).upper()
+                        if "strobe" in data:
+                            slot.strobe = bool(data["strobe"])
+                        if "siren" in data:
+                            slot.siren = bool(data["siren"])
+                        if "lane_following" in data:
+                            slot.lane_following = bool(data["lane_following"])
                     elif mtype == "presets" and isinstance(data.get("presets"), list):
                         slot.ptz_presets = data["presets"]
                     elif mtype == "ping":
@@ -364,7 +376,15 @@ async def operator_ws(websocket: WebSocket):
                 msg = json.loads(raw)
                 cur = get_robot(robot_id)
                 mtype = msg.get("type")
-                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset"):
+                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset", "patrol_mode", "strobe", "siren", "lane_toggle"):
+                    if mtype == "patrol_mode":
+                        cur.patrol_mode = str(msg.get("mode", "MANUAL")).upper()
+                    elif mtype == "strobe":
+                        cur.strobe = bool(msg.get("state", not cur.strobe))
+                    elif mtype == "siren":
+                        cur.siren = bool(msg.get("state", not cur.siren))
+                    elif mtype == "cmd" and msg.get("cmd") not in ("HEARTBEAT", "H", "PING"):
+                        cur.patrol_mode = "MANUAL"
                     await cur.send_command(msg)
             except Exception:
                 pass
@@ -401,6 +421,10 @@ def api_status(robot_id: Optional[str] = None):
         "port": lidar.get("port", "vps-relay"),
         "rate_hz": lidar.get("rate_hz", 0.0),
         "packets": lidar.get("packets_count", 0),
+        "mode": slot.patrol_mode,
+        "strobe": slot.strobe,
+        "siren": slot.siren,
+        "lane_following": slot.lane_following,
         "webcam": slot.webcam_status(),
         "ptz": slot.ptz_status(),
         "esp32": slot.esp32_meta,
@@ -599,6 +623,92 @@ async def esp32_speed_post(request: Request, robot_id: Optional[str] = None):
     speed = int(body.get("speed", 2))
     ok = await get_robot(robot_id).send_command({"type": "speed", "speed": speed})
     return {"ok": ok, "speed": speed}
+
+
+# ===========================================================================
+# 6. PATRUL REJIMLARI, MIGALKA & SIRENA ENDPOINTLARI
+# ===========================================================================
+@app.api_route("/api/patrol/mode", methods=["GET", "POST"])
+async def api_patrol_mode(request: Request, mode: Optional[str] = None, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    if request.method == "POST":
+        target_mode = mode
+        if not target_mode:
+            try:
+                body = await request.json()
+                target_mode = body.get("mode")
+            except Exception:
+                pass
+        if target_mode:
+            slot.patrol_mode = str(target_mode).upper()
+            ok = await slot.send_command({"type": "patrol_mode", "mode": slot.patrol_mode})
+            return {"ok": ok, "mode": slot.patrol_mode}
+    return {"mode": slot.patrol_mode, "robot_id": slot.robot_id}
+
+
+@app.api_route("/strobe", methods=["GET", "POST"])
+async def api_strobe(request: Request, state: Optional[str] = None, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    target = None
+    if state is not None:
+        target = state.lower() in ("1", "true", "on")
+    elif request.method == "POST":
+        try:
+            body = await request.json()
+            if "state" in body:
+                target = bool(body["state"])
+            elif "strobe" in body:
+                target = bool(body["strobe"])
+        except Exception:
+            pass
+    if target is None:
+        target = not slot.strobe
+    slot.strobe = target
+    ok = await slot.send_command({"type": "strobe", "state": slot.strobe})
+    return {"ok": ok, "strobe": slot.strobe}
+
+
+@app.api_route("/siren", methods=["GET", "POST"])
+async def api_siren(request: Request, state: Optional[str] = None, tone: Optional[str] = None, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    target = None
+    if state is not None:
+        target = state.lower() in ("1", "true", "on")
+    elif request.method == "POST":
+        try:
+            body = await request.json()
+            if "state" in body:
+                target = bool(body["state"])
+            elif "siren" in body:
+                target = bool(body["siren"])
+            if "tone" in body:
+                tone = body["tone"]
+        except Exception:
+            pass
+    if target is None:
+        target = not slot.siren
+    slot.siren = target
+    ok = await slot.send_command({"type": "siren", "state": slot.siren, "tone": tone})
+    return {"ok": ok, "siren": slot.siren, "tone": tone}
+
+
+@app.api_route("/api/lane/toggle", methods=["GET", "POST"])
+async def api_lane_toggle(request: Request, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    slot.lane_following = not slot.lane_following
+    if slot.lane_following:
+        slot.patrol_mode = "LANE"
+    else:
+        if slot.patrol_mode == "LANE":
+            slot.patrol_mode = "MANUAL"
+    ok = await slot.send_command({"type": "lane_toggle", "enabled": slot.lane_following})
+    return {"ok": ok, "lane_following": slot.lane_following, "mode": slot.patrol_mode}
+
+
+@app.get("/api/lane/status")
+def api_lane_status(robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    return {"lane_following": slot.lane_following, "mode": slot.patrol_mode}
 
 
 # ===========================================================================

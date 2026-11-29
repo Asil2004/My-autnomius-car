@@ -74,7 +74,7 @@ def load_env_file(path: str):
 load_env_file("/etc/qalqon/vps.env")
 load_env_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vps.env"))
 
-RAW_VPS_URL = os.environ.get("QALQON_VPS_URL", "").strip()
+RAW_VPS_URL = os.environ.get("QALQON_VPS_URL", "").strip() or "https://jarvis.nspi.uz"
 ROBOT_ID = os.environ.get("QALQON_ROBOT_ID", "QALQON-01").strip() or "QALQON-01"
 ROBOT_TOKEN = os.environ.get("QALQON_ROBOT_TOKEN", "").strip()
 
@@ -158,6 +158,21 @@ async def handle_vps_command(http: httpx.AsyncClient, msg: dict):
                 json={"speed": int(msg.get("speed", 2))},
                 timeout=1.5,
             )
+        elif mtype == "patrol_mode":
+            mode = msg.get("mode", "MANUAL")
+            await http.post(
+                f"{LOCAL_HUB_URL}/api/patrol/mode",
+                json={"mode": str(mode)},
+                timeout=1.5,
+            )
+        elif mtype == "strobe":
+            on_val = msg.get("on")
+            params = {"on": on_val} if on_val is not None else {}
+            await http.get(f"{LOCAL_HUB_URL}/strobe", params=params, timeout=1.5)
+        elif mtype == "siren":
+            await http.get(f"{LOCAL_HUB_URL}/siren", timeout=1.5)
+        elif mtype == "lane_toggle":
+            await http.get(f"{LOCAL_HUB_URL}/api/lane/toggle", timeout=1.5)
         elif mtype == "ptz_move":
             payload = {
                 "pan": float(msg.get("pan", 0)),
