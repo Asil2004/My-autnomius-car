@@ -46,6 +46,19 @@ const load = (): CamLinkSettings => {
   } catch {
     /* buzilgan bo'lsa standart qiymatlar */
   }
+
+  // URL parametr yoki hash orqali rolni bir zumda aniqlash
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const qRole = params.get('role');
+    const hash = window.location.hash.toLowerCase();
+    if (qRole === 'robot' || hash === '#robot') {
+      raw.role = 'robot';
+    } else if (qRole === 'operator' || hash === '#operator') {
+      raw.role = 'operator';
+    }
+  }
+
   const s: CamLinkSettings = {
     role: raw.role === 'robot' ? 'robot' : 'operator',
     key: raw.key || randomKey(),
@@ -55,7 +68,7 @@ const load = (): CamLinkSettings => {
     turnUser: raw.turnUser || '',
     turnPass: raw.turnPass || ''
   };
-  if (!raw.key) save(s);
+  save(s);
   return s;
 };
 
