@@ -52,7 +52,7 @@ fi
 VPS_TARGET="${QALQON_VPS_URL:-https://jarvis.nspi.uz}"
 if [ -f "vps_uplink.py" ]; then
     echo "[!] VPS Cloud Uplink ($VPS_TARGET) orqa fonda ishga tushirilmoqda..."
-    QALQON_VPS_URL="$VPS_TARGET" python3 vps_uplink.py &
+    QALQON_VPS_URL="$VPS_TARGET" PYTHONUNBUFFERED=1 python3 vps_uplink.py > /tmp/uplink.log 2>&1 &
     sleep 1
 fi
 
