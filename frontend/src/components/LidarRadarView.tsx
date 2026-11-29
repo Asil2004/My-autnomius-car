@@ -782,41 +782,18 @@ export const LidarRadarView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const gw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
-                      if (gw && gw.trim().startsWith('http')) {
-                        const cleanGw = gw.trim().replace(/\/+$/, '');
-                        const u = cleanGw.replace(/^https?:\/\//i, cleanGw.startsWith('https://') ? 'wss://' : 'ws://') + '/ws';
-                        setWsUrl(u);
-                        if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', u);
-                      } else {
-                        const inputGw = window.prompt("Raspberry Pi Cloudflare Gateway URL kiriting (Masalan: https://xxx.trycloudflare.com):");
-                        if (inputGw && inputGw.trim()) {
-                          const cleanGw = inputGw.trim().replace(/\/+$/, '');
-                          const u = cleanGw.replace(/^https?:\/\//i, cleanGw.startsWith('https://') ? 'wss://' : 'ws://') + '/ws';
-                          setWsUrl(u);
-                          if (typeof window !== 'undefined') {
-                            localStorage.setItem('qalqon_gateway_url', cleanGw);
-                            localStorage.setItem('qalqon_lidar_ws', u);
-                            window.dispatchEvent(new CustomEvent('qalqon_gateway_updated', { detail: cleanGw }));
-                          }
-                        }
-                      }
-                    }}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 transition-all"
-                  >
-                    ☁️ Cloud Gateway (WSS)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const piIp = typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null;
-                      const target = piIp ? `ws://${piIp}:8000/ws` : 'ws://localhost:8000/ws';
+                      const piIp = (typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null) || '10.37.195.132';
+                      const target = `ws://${piIp}:8000/ws`;
                       setWsUrl(target);
-                      if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', target);
+                      if (typeof window !== 'undefined') {
+                        localStorage.setItem('qalqon_lidar_ws', target);
+                        localStorage.setItem('qalqon_link_pref', 'local');
+                      }
+                      lidarSerialService.connectWebSocket(target).catch(() => {});
                     }}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-tactical-800 hover:bg-tactical-700 text-slate-300 border border-tactical-600 flex items-center gap-1 transition-all"
+                    className="text-[10px] font-mono px-2.5 py-1 rounded bg-police-blue/30 hover:bg-police-blue/50 text-police-cyan border border-police-cyan/40 flex items-center gap-1 transition-all"
                   >
-                    📶 Pi Lokal (Wi-Fi)
+                    📶 Pi 5 Manzili (10.37.195.132:8000)
                   </button>
                 </div>
 

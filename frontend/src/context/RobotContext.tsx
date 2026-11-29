@@ -190,12 +190,41 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             client.subscribe('qalqon/robot/telemetry');
             client.subscribe('qalqon/robot/lidar');
             client.subscribe('qalqon/robot/gateway');
+            client.subscribe('qalqon/robot/ip');
+            client.subscribe('qalqon/robot/local_url');
           } catch {}
         });
 
         client.on('message', (incomingTopic: string, payload: any) => {
-          if (incomingTopic === 'qalqon/robot/gateway') {
+          if (incomingTopic === 'qalqon/robot/ip' || incomingTopic === 'qalqon/robot/local_url') {
             try {
+              const str = payload.toString().trim();
+              const ip = str.replace(/^https?:\/\//i, '').replace(/:\d+.*$/, '');
+              if (ip) {
+                localStorage.setItem('qalqon_pi_ip', ip);
+                const pref = localStorage.getItem('qalqon_link_pref');
+                // Agar afzallik 'local' bo'lsa yoki sayt http da ochilgan bo'lsa, to'g'ridan-to'g'ri Pi 5 IP ga ulanish
+                if (pref === 'local' || (typeof window !== 'undefined' && window.location.protocol === 'http:')) {
+                  const localGw = `http://${ip}:8000`;
+                  localStorage.setItem('qalqon_gateway_url', localGw);
+                  faceCameraSettings.setPiWebcamBase(localGw);
+                  ptzCameraService.setBase(`${localGw}/camera`);
+                  const localWs = `ws://${ip}:8000/ws`;
+                  localStorage.setItem('qalqon_lidar_ws', localWs);
+                  try {
+                    window.dispatchEvent(new CustomEvent('qalqon_gateway_updated', { detail: localGw }));
+                  } catch {}
+                  lidarSerialService.connectWebSocket(localWs).catch(() => {});
+                  addLogRef.current('SYSTEM', 'success', `Raspberry Pi 5 Lokal IP ulandi: ${localGw}`);
+                }
+              }
+            } catch {}
+          } else if (incomingTopic === 'qalqon/robot/gateway') {
+            try {
+              const pref = localStorage.getItem('qalqon_link_pref');
+              // Agar foydalanuvchi qat'iy Pi 5 lokal IP ni tanlagan bo'lsa, Cloudflare ustiga yozmasin
+              if (pref === 'local') return;
+
               const gw = payload.toString().trim().replace(/\/+$/, '');
               if (gw.startsWith('http')) {
                 console.log('[RobotContext] Received Gateway via MQTT:', gw);

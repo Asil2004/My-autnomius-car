@@ -47,6 +47,18 @@ export const PtzCameraCard: React.FC = () => {
           placeholder={DEFAULT_PTZ_BASE}
           className="flex-1 min-w-[220px] bg-tactical-900 border border-tactical-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-police-cyan"
         />
+        <button
+          type="button"
+          onClick={() => {
+            const piIp = (typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null) || '10.37.195.132';
+            const u = `http://${piIp}:8000/camera`;
+            setInput(u);
+            ptzCameraService.setBase(u);
+          }}
+          className="px-3 py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold"
+        >
+          📶 Pi 5 IP
+        </button>
         {input.trim() !== base && (
           <button
             type="button"

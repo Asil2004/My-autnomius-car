@@ -117,6 +117,19 @@ export const FaceCameraCard: React.FC = () => {
         />
         <button
           type="button"
+          onClick={() => {
+            const piIp = (typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null) || '10.37.195.132';
+            const u = `http://${piIp}:8000`;
+            setPiBase(u);
+            faceCameraSettings.setPiWebcamBase(u);
+            void refresh();
+          }}
+          className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold"
+        >
+          📶 Pi 5 IP (10.37.195.132)
+        </button>
+        <button
+          type="button"
           onClick={savePiBase}
           className="px-3 py-1.5 rounded-lg bg-police-blue/25 border border-police-cyan/60 text-police-cyan hover:bg-police-blue/40 text-xs font-bold"
         >

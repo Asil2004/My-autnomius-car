@@ -35,6 +35,30 @@ export const GatewayCard: React.FC = () => {
     };
   }, []);
 
+  const switchToPiLocal = () => {
+    const piIp = (typeof window !== 'undefined' ? localStorage.getItem('qalqon_pi_ip') : null) || '10.37.195.132';
+    const localGw = `http://${piIp}:8000`;
+    localStorage.setItem('qalqon_link_pref', 'local');
+    localStorage.setItem('qalqon_pi_ip', piIp);
+    localStorage.setItem('qalqon_gateway_url', localGw);
+    faceCameraSettings.setPiWebcamBase(localGw);
+    ptzCameraService.setBase(`${localGw}/camera`);
+    const localWs = `ws://${piIp}:8000/ws`;
+    localStorage.setItem('qalqon_lidar_ws', localWs);
+    lidarSerialService.connectWebSocket(localWs).catch(() => {});
+    window.dispatchEvent(new CustomEvent('qalqon_gateway_updated', { detail: localGw }));
+    setGwUrl(localGw);
+    setInputVal(localGw);
+    setStatus({ ok: true, msg: `✅ Barcha aloqalar Raspberry Pi 5 lokal manziliga (${localGw}) o'tkazildi!` });
+    setTimeout(() => setStatus(null), 4000);
+  };
+
+  const switchToCloudTunnel = () => {
+    localStorage.setItem('qalqon_link_pref', 'cloud');
+    setStatus({ ok: true, msg: "Bulutli HTTPS tunnel rejimi tanlandi." });
+    setTimeout(() => setStatus(null), 3000);
+  };
+
   const handleSave = () => {
     const clean = inputVal.trim().replace(/\/+$/, '');
     if (clean) {
@@ -116,6 +140,32 @@ export const GatewayCard: React.FC = () => {
         LiDAR radari va boshqaruv kanallarining xavfsiz (Mixed Content siz) ishlashi uchun Cloudflare Tunnel manzilidan foydalaniladi.
         Pi 5 yoqilganda ushbu havola HiveMQ MQTT (<span className="text-police-cyan">qalqon/robot/gateway</span>) orqali avtomatik keladi.
       </p>
+
+      <div className="flex gap-2 flex-wrap items-center pt-1">
+        <button
+          type="button"
+          onClick={switchToPiLocal}
+          className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow ${
+            inputVal.includes('10.37.195.132') || inputVal.startsWith('http://10.') || inputVal.startsWith('http://192.')
+              ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/30'
+              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 hover:bg-emerald-500/30'
+          }`}
+        >
+          📶 Raspberry Pi 5 Lokal Manzili (10.37.195.132)
+        </button>
+
+        <button
+          type="button"
+          onClick={switchToCloudTunnel}
+          className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow ${
+            inputVal.includes('.trycloudflare.com')
+              ? 'bg-police-blue text-white shadow-blue-500/30'
+              : 'bg-tactical-800 text-slate-300 border border-tactical-700 hover:bg-tactical-700'
+          }`}
+        >
+          ☁️ Cloudflare HTTPS Tunnel
+        </button>
+      </div>
 
       <div className="flex gap-2 flex-wrap items-center">
         <div className="relative flex-1 min-w-[240px]">
