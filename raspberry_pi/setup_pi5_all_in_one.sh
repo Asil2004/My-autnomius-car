@@ -3,7 +3,6 @@
 # QALQON - RASPBERRY PI 5 BARCHA TIZIMLARNI O'RNATISH VA ISHGA TUSHIRISH
 # 1. LiDAR STL-19P & Frontal USB Vebkamera Hub (Port 8000)
 # 2. CP-159-1 PTZ Kamera Serveri (Port 8090)
-# 3. LG290P GNSS RTK -> Trackk Cloud Bridge
 # ==============================================================================
 set -e
 
@@ -32,13 +31,10 @@ fi
 sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install --upgrade pip
 sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install fastapi uvicorn websockets pyserial requests opencv-python-headless python-dotenv httpx paho-mqtt
 
-echo "🔌 [3/5] Udev qoidalari o'rnatilmoqda (LiDAR va GPS portlari adashmasligi uchun)..."
+echo "🔌 [3/5] Udev qoidalari o'rnatilmoqda (LiDAR porti uchun)..."
 tee /etc/udev/rules.d/99-qalqon-devices.rules > /dev/null << 'EOF'
 # LiDAR CP2102 / CH340 / Silicon Labs
 SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="lidar", MODE="0666"
-# Waveshare LG290P GNSS RTK Module
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="gps", MODE="0666"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", SYMLINK+="gps", MODE="0666"
 EOF
 udevadm control --reload-rules && udevadm trigger
 
@@ -82,33 +78,13 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
-# 3. QALQON LG290P RTK GPS BRIDGE SERVICE
-tee /etc/systemd/system/qalqon-gps.service > /dev/null << EOF
-[Unit]
-Description=QALQON LG290P RTK GNSS to Trackk Cloud Bridge
-After=network.target
-
-[Service]
-Type=simple
-User=$ACTUAL_USER
-WorkingDirectory=$REPO_DIR
-Environment="PATH=$REPO_DIR/venv/bin:/usr/local/bin:/usr/bin"
-ExecStart=$REPO_DIR/venv/bin/python3 $REPO_DIR/raspberry_pi/pi5_gps_trackk_bridge.py
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
 echo "🔥 [5/5] Servislarni faollashtirish va ishga tushirish..."
 systemctl daemon-reload
-systemctl enable qalqon-hub qalqon-camera qalqon-gps
-systemctl restart qalqon-hub qalqon-camera qalqon-gps
+systemctl enable qalqon-hub qalqon-camera
+systemctl restart qalqon-hub qalqon-camera
 
 echo "======================================================================"
 echo "✅ BARCHA SERVISLAR RASPBERRY PI 5 DA ISHGA TUSHIRILDI!"
-echo "📡 1. LiDAR & Webcam & HUD: http://10.180.187.132:8000/#hud"
-echo "📹 2. PTZ Kamera:           http://10.180.187.132:8090/camera"
-echo "🛰️ 3. LG290P RTK GPS:       Trackk Serveriga avto-sinxronlanmoqda"
+echo "📡 1. LiDAR & Webcam & HUD: http://localhost:8000/#hud"
+echo "📹 2. PTZ Kamera:           http://localhost:8090/camera"
 echo "======================================================================"

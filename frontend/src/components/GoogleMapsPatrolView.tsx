@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { GyroCalibrationModal } from './GyroCalibrationModal';
 import { useRobot } from '../context/RobotContext';
-import { headingService, SmoothAngle, type HeadingMode, type HeadingSource } from '../services/headingService';
+import { headingService, SmoothAngle, type HeadingSource } from '../services/headingService';
 import { navigationService, type NavState } from '../services/navigationService';
 import { camLinkSettings } from '../services/camLinkSettings';
 import { fleetWatcher, selectedRobotStore, type FleetState } from '../services/robotCamLink';
@@ -120,7 +120,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
     source: 'none',
     rate: 0
   });
-  const [headingMode, setHeadingModeState] = useState<HeadingMode>(() => headingService.getMode());
   const [showGyroModal, setShowGyroModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -153,11 +152,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
       mapRef.current.setView([gps.latitude, gps.longitude], 19);
     }
   }, [gps.isReal, gps.latitude, gps.longitude]);
-  const changeHeadingMode = useCallback(async (m: HeadingMode) => {
-    if (m === 'device' || m === 'auto') await headingService.requestDevicePermission();
-    headingService.setMode(m);
-    setHeadingModeState(m);
-  }, []);
 
   const setRobotVisual = useCallback((lat: number, lon: number, heading: number) => {
     if (robotMarkerRef.current) {
@@ -1377,29 +1371,14 @@ export const GoogleMapsPatrolView: React.FC = () => {
                   </span>
                 )}
               </div>
-              <div className="text-[9px] text-slate-500" data-heading-source>
-                {headingInfo.source === 'imu'
-                  ? 'Manba: robot IMU'
-                  : headingInfo.source === 'device'
-                  ? 'Manba: planshet giroskopi'
-                  : headingInfo.source === 'gps'
-                  ? "Manba: GPS yo'nalishi"
-                  : headingMode === 'off'
-                  ? "Giroskop o'chiq"
-                  : "Giroskop signali yo'q"}
+              <div className="flex items-center justify-between text-[10px] mt-1 text-slate-300 bg-tactical-950/80 px-2 py-1 rounded border border-tactical-800" data-heading-source>
+                <span className="flex items-center gap-1 font-sans">
+                  🧭 <span className="font-semibold text-police-cyan">Planshet giroskopi</span>
+                </span>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${headingInfo.source === 'device' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'}`}>
+                  {headingInfo.source === 'device' ? 'FAOL' : 'KUTILMOQDA'}
+                </span>
               </div>
-              <select
-                value={headingMode}
-                onChange={(e) => void changeHeadingMode(e.target.value as HeadingMode)}
-                title="Marker yo'nalishi manbai"
-                className="mt-1 w-full bg-tactical-950 border border-tactical-700 rounded text-[10px] text-slate-200 px-1 py-0.5"
-              >
-                <option value="auto">Avto (IMU → planshet → GPS)</option>
-                <option value="imu">Faqat robot IMU</option>
-                <option value="device">Faqat planshet giroskopi</option>
-                <option value="gps">Faqat GPS</option>
-                <option value="off">O'chiq</option>
-              </select>
 
               <button
                 onClick={() => setShowGyroModal(true)}

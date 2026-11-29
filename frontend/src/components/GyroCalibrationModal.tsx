@@ -262,14 +262,14 @@ export const GyroCalibrationModal: React.FC<GyroCalibrationModalProps> = ({ onCl
             <div className="flex items-center justify-between">
               <span className="font-bold text-amber-400 flex items-center gap-1.5">
                 <Compass className="w-4 h-4 text-amber-400" />
-                <span>1. DATCHIK O'RNATILISH YO'NALISHI (MONTAJ HOLATI)</span>
+                <span>1. PLANSHET O'RNATILISH YO'NALISHI (MONTAJ HOLATI)</span>
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-950 text-amber-300 border border-amber-500/40">
                 {mountingAngle}° PRESET
               </span>
             </div>
             <p className="text-[11px] text-slate-300">
-              Rasmdagi kabi datchik hot-glue bilan shassiga gorizontal yopishtirilgan (Pinlar orqaga qaragan, chip oldinga). Agar datchik boshqa burchakda o'rnatilgan bo'lsa, mos tugmani tanlang:
+              Planshet robot shassisiga o'rnatilgan. Agar planshet vertikal yoki yotiq holatda bo'lsa, mos burchakni tanlang:
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               <button
@@ -546,7 +546,7 @@ export const GyroCalibrationModal: React.FC<GyroCalibrationModalProps> = ({ onCl
                 <span>
                   {driftResult.status === 'good'
                     ? `Datchik juda barqaror! O'rtacha dreyf: ±${driftResult.bias}°/s (Zo'r)`
-                    : `Dreyf sezildi: ±${driftResult.bias}°/s. ESP32 Kalibrlash tugmasini bosing.`}
+                    : `Dreyf sezildi: ±${driftResult.bias}°/s. Gorizontni tekislash yoki TARA tugmasini bosing.`}
                 </span>
               </div>
             )}

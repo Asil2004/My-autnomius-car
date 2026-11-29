@@ -108,12 +108,11 @@ class HeadingService {
       if (savedInverted !== null) {
         this.inverted = savedInverted === 'true';
       } else {
-        // Standart holatda: MPU-6050 gorizontal o'rnatilganda (Z-o'qi tepaga qaragan),
-        // robot o'ngga burilganda giroskop z-burchagi manfiy chiqadi. Shuning uchun standart true (Inverted) bo'ladi.
-        this.inverted = true;
+        // Planshetning o'z giroskop va apparat kompasi standart holatda to'g'ri (soat yo'nalishida)
+        this.inverted = false;
       }
     } catch {
-      this.inverted = true;
+      this.inverted = false;
     }
 
     try {
@@ -453,8 +452,8 @@ class HeadingService {
     const fresh = (s: Exclude<HeadingSource, 'none'>) => this.ch[s].init && now - this.ch[s].t < FRESH_MS[s];
     if (this.mode === 'off') return 'none';
     if (this.mode !== 'auto') return fresh(this.mode) ? this.mode : 'none';
-    if (fresh('imu')) return 'imu';
     if (fresh('device')) return 'device';
+    if (fresh('imu')) return 'imu';
     if (fresh('gps')) return 'gps';
     return 'none';
   }

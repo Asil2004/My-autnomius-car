@@ -81,6 +81,8 @@ export const LidarRadarView: React.FC = () => {
         // HTTPS sahifada faqat wss:// ruxsat etiladi (Mixed Content xatosini oldini olish)
         if (!isHttps || cleanWs.startsWith('wss://')) {
           return cleanWs;
+        } else if (isHttps && cleanWs.startsWith('ws://')) {
+          try { localStorage.removeItem('qalqon_lidar_ws'); } catch {}
         }
       }
 
@@ -98,13 +100,15 @@ export const LidarRadarView: React.FC = () => {
     return '';
   });
 
-  // Gateway yangilanganda wsUrl ni avtomatik sinxronlash
+  // Gateway yangilanganda wsUrl ni avtomatik sinxronlash va ulash
   useEffect(() => {
     const syncWithGateway = () => {
       try {
         if (typeof window === 'undefined') return;
         if (window.location.hostname.includes('nspi.uz')) {
-          setWsUrl(`wss://${window.location.host}/ws`);
+          const u = `wss://${window.location.host}/ws`;
+          setWsUrl(u);
+          if (!lidarSerialService.getIsWsConnected()) lidarSerialService.connectWebSocket(u).catch(() => {});
           return;
         }
         const savedGw = localStorage.getItem('qalqon_gateway_url');
@@ -113,6 +117,9 @@ export const LidarRadarView: React.FC = () => {
           const prefix = cleanGw.startsWith('https://') ? 'wss://' : 'ws://';
           const targetWs = cleanGw.replace(/^https?:\/\//i, prefix).replace(/:8000\/?.*$/i, '') + '/ws';
           setWsUrl(targetWs);
+          if (!lidarSerialService.getIsWsConnected()) {
+            lidarSerialService.connectWebSocket(targetWs).catch(() => {});
+          }
         }
       } catch (_) {}
     };

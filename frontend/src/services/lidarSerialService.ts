@@ -173,6 +173,10 @@ class LidarSerialService {
     return this.isReading || this.isWsConnected;
   }
 
+  public getIsWsConnected(): boolean {
+    return this.isWsConnected;
+  }
+
   public getPortName(): string {
     if (this.currentPortName) return this.currentPortName;
     if (Date.now() - this.lastMqttAt < 3000) return 'Cloud MQTT LiDAR Ko‘prigi';

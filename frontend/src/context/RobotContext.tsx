@@ -32,6 +32,7 @@ import { autopilotService } from '../services/autopilotService';
 import { esp32Service } from '../services/esp32Service';
 import { lidarSerialService } from '../services/lidarSerialService';
 import { lineFollowerService } from '../services/lineFollowerService';
+import mqtt from 'mqtt';
 
 export interface LogMessage {
   id: string;
@@ -164,22 +165,12 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let isMounted = true;
     const topic = localStorage.getItem('qalqon_mqtt_topic') || 'qalqon/robot/cmd';
 
-    const initMqtt = async () => {
+    const initMqtt = () => {
       try {
-        if (!(window as any).mqtt) {
-          await new Promise<void>((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error("MQTT yuklab bo'lmadi"));
-            document.head.appendChild(script);
-          });
-        }
         if (!isMounted) return;
 
-        const mqttLib = (window as any).mqtt;
         const clientId = 'qalqon_hud_' + Math.random().toString(16).substring(2, 10);
-        const client = mqttLib.connect('wss://broker.hivemq.com:8884/mqtt', {
+        const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
           clientId,
           clean: true,
           connectTimeout: 5000,

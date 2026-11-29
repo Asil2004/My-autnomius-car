@@ -29,9 +29,8 @@
 // 0. MIGALKA (POLITSIYA STROBOSKOPI) RELESI
 // ==============================================================================
 // Migalka o'zining miltillash sxemasi bilan ishlaydi: ESP32 faqat rele orqali uning quvvatini yoqadi / o'chiradi.
-// Ulanish (avval MPU-6050 giroskopi turgan joyga):
-//   Rele VCC -> ESP32 3.3V   |   Rele GND -> ESP32 GND   |   Rele IN -> GPIO 21 (avvalgi giroskop SDA simi)
-//   Migalka quvvati rele kontaktlari orqali: COM -> manba (+), NO -> migalka (+)  (NO: rele o'chiq bo'lsa migalka o'chiq)
+// Ulanish: Rele VCC -> ESP32 3.3V | Rele GND -> ESP32 GND | Rele IN -> GPIO 21
+// Migalka quvvati rele kontaktlari orqali: COM -> manba (+), NO -> migalka (+)  (NO: rele o'chiq bo'lsa migalka o'chiq)
 #define STROBE_RELE_PIN 21
 // Rele moduli qaysi signalda yoqiladi: HIGH (yuqori darajali modul) yoki LOW (past darajali, ko'p uchraydigan ko'k modullar).
 // Agar migalka teskari ishlasa (o'chiq deganda yonib tursa) shu qiymatni LOW ga almashtiring.
@@ -52,128 +51,6 @@ void initMigalka() {
   digitalWrite(STROBE_RELE_PIN, RELE_OCHIQ);
   pinMode(STROBE_RELE_PIN, OUTPUT);
   migalkaYoniq = false;
-}
-
-// ==============================================================================
-// 0.1 WAVESHARE LG290P GNSS RTK DATCHIGI VA TRACKK CLOUD HUB
-// ==============================================================================
-// Agar LG290P datchigi ESP32 ga 4 ta jumper sim bilan ulangan bo'lsa:
-// VCC -> 5V (yoki VIN), GND -> GND, TXD -> GPIO 16 (RX2), RXD -> GPIO 17 (TX2)
-// Bu holda robotga hech qanday USB kabel ulanishi shart emas!
-#define ENABLE_HARDWARE_GPS 0
-#define GPS_RX_PIN 16
-#define GPS_TX_PIN 17
-#define GPS_BAUD 115200
-
-const char* TRACKK_POST_API = "https://trackk-gl6l.onrender.com/api.php";
-
-double gpsLat = 0.0;
-double gpsLng = 0.0;
-float  gpsAlt = 0.0f;
-float  gpsSpeed = 0.0f;
-float  gpsHdop = 99.0f;
-int    gpsFix = 0;
-int    gpsSat = 0;
-String gpsFixStr = "Kutilmoqda";
-bool   gpsOnline = false;
-unsigned long lastGpsPushTime = 0;
-unsigned long lastGpsReadTime = 0;
-String nmeaBuffer = "";
-
-double parseNmeaCoord(String val, String hemi) {
-  if (val.length() < 4) return 0.0;
-  int dot = val.indexOf('.');
-  if (dot < 2) return 0.0;
-  double raw = val.toDouble();
-  int deg = (int)(raw / 100);
-  double min = raw - (deg * 100);
-  double res = deg + (min / 60.0);
-  if (hemi == "S" || hemi == "W") res = -res;
-  return res;
-}
-
-void parseNmeaSentence(String sentence) {
-  sentence.trim();
-  if (sentence.startsWith("$GNGGA") || sentence.startsWith("$GPGGA")) {
-    int idx = 0;
-    String tokens[15];
-    int start = 0;
-    for (int i = 0; i < sentence.length() && idx < 15; i++) {
-      if (sentence.charAt(i) == ',') {
-        tokens[idx++] = sentence.substring(start, i);
-        start = i + 1;
-      }
-    }
-    if (idx < 15) tokens[idx++] = sentence.substring(start);
-
-    if (idx >= 10 && tokens[2].length() > 0 && tokens[4].length() > 0) {
-      gpsLat = parseNmeaCoord(tokens[2], tokens[3]);
-      gpsLng = parseNmeaCoord(tokens[4], tokens[5]);
-      gpsFix = tokens[6].toInt();
-      gpsSat = tokens[7].toInt();
-      gpsHdop = tokens[8].toFloat();
-      gpsAlt = tokens[9].toFloat();
-      gpsFixStr = (gpsFix == 4) ? "RTK FIXED (2 sm)" : (gpsFix == 5) ? "RTK FLOAT (20 sm)" : (gpsFix == 1) ? "GPS 3D" : (gpsFix == 2) ? "DGPS" : "NO FIX";
-      gpsOnline = true;
-      lastGpsReadTime = millis();
-    }
-  } else if (sentence.startsWith("$GNRMC") || sentence.startsWith("$GPRMC")) {
-    int idx = 0;
-    String tokens[12];
-    int start = 0;
-    for (int i = 0; i < sentence.length() && idx < 12; i++) {
-      if (sentence.charAt(i) == ',') {
-        tokens[idx++] = sentence.substring(start, i);
-        start = i + 1;
-      }
-    }
-    if (idx < 12) tokens[idx++] = sentence.substring(start);
-
-    if (idx >= 8 && tokens[7].length() > 0) {
-      gpsSpeed = tokens[7].toFloat() * 1.852f; // Knots -> km/h
-    }
-  }
-}
-
-void yangilashGpsHardware() {
-#if ENABLE_HARDWARE_GPS
-  while (Serial2.available() > 0) {
-    char c = (char)Serial2.read();
-    if (c == '\n' || c == '\r') {
-      if (nmeaBuffer.length() > 5) {
-        parseNmeaSentence(nmeaBuffer);
-      }
-      nmeaBuffer = "";
-    } else {
-      if (nmeaBuffer.length() < 120) {
-        nmeaBuffer += c;
-      }
-    }
-  }
-
-  // Har 400 ms da Trackk Cloud Hub serveriga uzatish (agar Wi-Fi ulangan va koordinata olingan bo'lsa)
-  unsigned long now = millis();
-  if (gpsOnline && (now - lastGpsPushTime >= 400) && (WiFi.status() == WL_CONNECTED)) {
-    lastGpsPushTime = now;
-    WiFiClientSecure client;
-    client.setInsecure();
-    HTTPClient http;
-    if (http.begin(client, TRACKK_POST_API)) {
-      http.setTimeout(1200);
-      http.addHeader("Content-Type", "application/json");
-      http.addHeader("User-Agent", "QalqonESP32-LG290P");
-
-      char payload[256];
-      snprintf(payload, sizeof(payload),
-        "{\"lat\":%.8f,\"lng\":%.8f,\"fix\":%d,\"fix_str\":\"%s\",\"sat\":%d,\"hdop\":%.2f,\"alt\":%.1f,\"speed\":%.1f}",
-        gpsLat, gpsLng, gpsFix, gpsFixStr.c_str(), gpsSat, gpsHdop, gpsAlt, gpsSpeed
-      );
-
-      http.POST(payload);
-      http.end();
-    }
-  }
-#endif
 }
 
 // ==============================================================================
@@ -852,17 +729,6 @@ void handleStrobe() {
   server.send(200, "application/json", String("{\"status\":\"ok\",\"strobe\":") + (migalkaYoniq ? "true" : "false") + "}");
 }
 
-// RTK GNSS ma'lumotlarini JSON qilib berish: /gps
-void handleGps() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  char buf[300];
-  snprintf(buf, sizeof(buf),
-    "{\"status\":\"ok\",\"is_online\":%s,\"lat\":%.8f,\"lng\":%.8f,\"fix\":%d,\"fix_str\":\"%s\",\"sat\":%d,\"hdop\":%.2f,\"alt\":%.1f,\"speed\":%.1f}",
-    gpsOnline ? "true" : "false", gpsLat, gpsLng, gpsFix, gpsFixStr.c_str(), gpsSat, gpsHdop, gpsAlt, gpsSpeed
-  );
-  server.send(200, "application/json", buf);
-}
-
 // Topilmagan sahifa (404)
 void handleNotFound() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -1002,7 +868,6 @@ void setup() {
   server.on("/speed", HTTP_GET, handleSpeed);
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/strobe", HTTP_GET, handleStrobe);
-  server.on("/gps", HTTP_GET, handleGps);
   server.onNotFound(handleNotFound);
 
   // Serverni ishga tushirish
@@ -1016,10 +881,7 @@ void setup() {
 }
 
 void loop() {
-  // 1.1 LG290P GNSS RTK datchigini o'qish va Trackk Cloud Hub'ga uzatish
-  yangilashGpsHardware();
-
-  // 1.2 UART (USB Serial) orqali Raspberry Pi dan kelgan buyruqlarni qabul qilish (115200 bod)
+  // 1. UART (USB Serial) orqali Raspberry Pi dan kelgan buyruqlarni qabul qilish (115200 bod)
   //  Bitta harf (F, S ...) yoki so'z (STROBE_ON). So'z yaxlit bajarilishi uchun belgilar yig'iladi va qator oxiri
   //  ('\n') kelganda yoki 25 ms yangi belgi kelmaganda bajariladi ("STROBE_ON" harflari alohida buyruq bo'lib ketmasin)
   static String serialBuf = "";
