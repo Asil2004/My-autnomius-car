@@ -348,6 +348,8 @@ class LidarSerialService {
         url = `ws://${storedPiIp}:8000/ws`;
       } else if (port === '5173' || port === '4173') {
         url = `ws://${hostname}:8000/ws`;
+      } else if (isGithubPages) {
+        url = storedWs && storedWs.startsWith('wss://') ? storedWs : 'wss://jarvis.nspi.uz/ws';
       } else if (host && !isGithubPages) {
         url = `${isHttps ? 'wss' : 'ws'}://${host}/ws`;
       } else {

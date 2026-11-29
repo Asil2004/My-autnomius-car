@@ -351,13 +351,19 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     } catch {}
 
-    // 3. GitHub Pages bo'lsa default lokal Raspberry Pi IP (10.23.21.132:8000)
+    // 3. GitHub Pages bo'lsa avtomatik HTTPS VPS Cloud Hub (https://jarvis.nspi.uz)
     if (hostname.endsWith('.github.io')) {
       const savedGw = localStorage.getItem('qalqon_gateway_url');
-      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('http') && !savedGw.includes('.trycloudflare.com')) {
-        return savedGw.trim().replace(/\/+$/, '');
+      if (savedGw && savedGw.trim() && savedGw.trim().startsWith('https://') && !savedGw.includes('.trycloudflare.com')) {
+        const clean = savedGw.trim().replace(/\/+$/, '');
+        faceCameraSettings.setPiWebcamBase(clean);
+        ptzCameraService.setBase(`${clean}/camera`);
+        return clean;
       }
-      return 'http://10.23.21.132:8000';
+      const vpsHub = 'https://jarvis.nspi.uz';
+      faceCameraSettings.setPiWebcamBase(vpsHub);
+      ptzCameraService.setBase(`${vpsHub}/camera`);
+      return vpsHub;
     }
 
     if (port === '5173' || port === '4173') return `http://${hostname}:8000`;

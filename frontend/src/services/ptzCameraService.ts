@@ -24,8 +24,9 @@ export const DEFAULT_PTZ_BASE = (() => {
     return `http://${hostname}:8090/camera`;
   }
   if (hostname.endsWith('.github.io')) {
-    const savedIp = typeof window !== 'undefined' ? (localStorage.getItem('qalqon_pi_ip') || '10.23.21.132') : '10.23.21.132';
-    return `http://${savedIp}:8000/camera`;
+    const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
+    if (savedGw && savedGw.trim().startsWith('https://')) return `${savedGw.trim().replace(/\/+$/, '')}/camera`;
+    return 'https://jarvis.nspi.uz/camera';
   }
   // VPS HTTPS domen (https://qalqon.uz/camera) va Pi 5 Yagona Gateway (:8000/camera)
   if (protocol === 'https:' || protocol === 'http:') {

@@ -62,10 +62,11 @@ export function getDefaultPiWebcamBase(): string {
   if (port === '5173' || port === '4173') {
     return `http://${hostname}:8000`;
   }
-  // GitHub Pages statik host: Cloudflare Tunnel yoki lokal Raspberry Pi IP
+  // GitHub Pages statik host: avtomatik HTTPS VPS Cloud Hub (https://jarvis.nspi.uz)
   if (hostname.endsWith('.github.io')) {
-    const savedIp = typeof window !== 'undefined' ? (localStorage.getItem('qalqon_pi_ip') || '10.23.21.132') : '10.23.21.132';
-    return `http://${savedIp}:8000`;
+    const savedGw = typeof window !== 'undefined' ? localStorage.getItem('qalqon_gateway_url') : null;
+    if (savedGw && savedGw.trim().startsWith('https://')) return savedGw.trim().replace(/\/+$/, '');
+    return 'https://jarvis.nspi.uz';
   }
   // VPS HTTPS domen (https://qalqon.uz) yoki Pi 5 lokal (:8000): xuddi shu origin!
   if (protocol === 'https:' || protocol === 'http:') {
