@@ -717,7 +717,7 @@ def get_webcam_status():
 
 @app.get("/api/webcam/snapshot")
 def get_webcam_snapshot():
-    frame = camera.get_front_frame()
+    frame = camera.get_front_frame() if hasattr(camera, 'get_front_frame') else getattr(camera, 'latest_frame', None)
     if frame is None:
         return JSONResponse(status_code=503, content={"error": "Kamera kadri tayyor emas"})
     try:

@@ -555,6 +555,11 @@ class MultiCameraManager:
         cam = self.cameras.get(self.active_source, self.main_camera)
         return cam.latest_frame
 
+    def get_front_frame(self):
+        """Oldi kamera (Logitech 720p HD) kadrini qaytarish"""
+        cam = self.cameras.get(0, self.main_camera)
+        return cam.latest_frame if cam else self.latest_frame
+
     @property
     def detected_persons(self):
         cam = self.cameras.get(self.active_source, self.main_camera)
