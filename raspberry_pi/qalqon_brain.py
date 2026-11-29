@@ -882,6 +882,25 @@ async def set_or_get_patrol_mode(request: Request, mode: Optional[str] = None):
         "auto_lane": camera.main_camera.auto_lane if hasattr(camera, "main_camera") else False
     }
 
+latest_tablet_gps = {}
+latest_tablet_gyro = {}
+
+@app.api_route("/api/gps", methods=["GET", "POST"])
+async def api_gps_route(request: Request):
+    """Planshetdan (jarvis.nspi.uz) kelgan haqiqiy GPS va Giroskop ma'lumotlarini qabul qilish / olish"""
+    global latest_tablet_gps, latest_tablet_gyro
+    if request.method == "POST":
+        try:
+            body = await request.json()
+            if "gps" in body and isinstance(body["gps"], dict):
+                latest_tablet_gps = body["gps"]
+            if "gyro" in body and isinstance(body["gyro"], dict):
+                latest_tablet_gyro = body["gyro"]
+            return {"status": "ok", "gps": latest_tablet_gps, "gyro": latest_tablet_gyro}
+        except Exception as e:
+            return JSONResponse(status_code=400, content={"error": str(e)})
+    return {"status": "ok", "gps": latest_tablet_gps, "gyro": latest_tablet_gyro}
+
 @app.get("/api/health")
 def health_check():
     """Tizim holatini tekshirish (OTA avto-yangilanish va watchdog uchun)"""
@@ -1055,6 +1074,8 @@ def get_telemetry():
         "watchdog": wd_status,
         "strobe": strobe_active,
         "siren": siren_active,
+        "gps": latest_tablet_gps,
+        "gyro": latest_tablet_gyro,
         "motion": {
             "last_cmd": ard_status["last_cmd"],
             "speed_level": ard_status["speed_level"],
@@ -1112,7 +1133,7 @@ async def websocket_telemetry(ws: WebSocket):
             await asyncio.sleep(0.1)
 
     async def receiver_loop():
-        global patrol_mode, strobe_active, siren_active
+        global patrol_mode, strobe_active, siren_active, latest_tablet_gps, latest_tablet_gyro
         while True:
             try:
                 data = await ws.receive_json()
@@ -1139,6 +1160,11 @@ async def websocket_telemetry(ws: WebSocket):
                     elif m_type == "siren":
                         siren_active = not siren_active
                         arduino.send_command("HORN_ON" if siren_active else "HORN_OFF")
+                    elif m_type in ("tablet_telemetry", "gps", "gyro"):
+                        if "gps" in data and isinstance(data["gps"], dict):
+                            latest_tablet_gps = data["gps"]
+                        if "gyro" in data and isinstance(data["gyro"], dict):
+                            latest_tablet_gyro = data["gyro"]
                     elif m_type == "cmd" or "cmd" in data:
                         c = str(data.get("cmd", "S")).strip().upper()
                         if c in ('F', 'B', 'L', 'R', 'Q', 'E') and patrol_mode != "MANUAL":

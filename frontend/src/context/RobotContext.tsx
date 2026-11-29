@@ -697,17 +697,13 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [addLog]);
 
   // =========================================================================
-  // HAQIQIY GPS (GEOLOCATION API) SIKLI
+  // HAQIQIY GPS & GIROSKOP (PLANCHET SENSORLARI -> SERVER / ROBOT)
   // =========================================================================
   const watchIdRef = useRef<number | null>(null);
+  const isLocalGpsActiveRef = useRef<boolean>(false);
 
   const startRealGPS = useCallback(() => {
-    // Operator qurilmasi o'z GPS ini ishlatmaydi: joylashuv robot planshetidan keladi
-    if (camLinkSettings.get().role !== 'robot') {
-      addLog('GPS', 'info', "Operator rejimi: joylashuv robot planshetining GPS idan olinadi");
-      return;
-    }
-    if (!('geolocation' in navigator)) {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       setGps((prev) => ({
         ...prev,
         isReal: false,
@@ -719,7 +715,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     setGps((prev) => ({ ...prev, status: 'SEARCHING' }));
-    addLog('GPS', 'info', "Haqiqiy GPS sun'iy yo'ldosh signallari qidirilmoqda...");
+    addLog('GPS', 'info', "Planshet GPS signallari qidirilmoqda...");
 
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
@@ -727,16 +723,15 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
+        isLocalGpsActiveRef.current = true;
         const speedKmH = pos.coords.speed !== null && pos.coords.speed !== undefined
           ? +(pos.coords.speed * 3.6).toFixed(1)
           : 0;
         headingService.pushGps(pos.coords.heading, speedKmH);
-        // Markaziy navigatsiya (GPS + tezlik + giroskop): GPS uzilsa dead reckoning bilan davom etadi
         navigationService.pushGps({
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           accuracyM: pos.coords.accuracy,
-          // Qurilma tezlik bermasa (null) navigatsiya o'zi GPS nuqtalaridan hisoblaydi
           speedKmh: pos.coords.speed !== null && pos.coords.speed !== undefined ? speedKmH : null,
           courseDeg: pos.coords.heading
         });
@@ -760,20 +755,109 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         else if (err.code === 2) msg = "GPS koordinatalarini aniqlab bo'lmadi";
         else if (err.code === 3) msg = "GPS vaqti tugadi (Timeout)";
 
-        setGps((prev) => ({
-          ...prev,
-          status: err.code === 1 ? 'DENIED' : 'UNAVAILABLE',
-          error: msg
-        }));
+        if (!isLocalGpsActiveRef.current) {
+          setGps((prev) => ({
+            ...prev,
+            status: err.code === 1 ? 'DENIED' : 'UNAVAILABLE',
+            error: msg
+          }));
+        }
         addLog('GPS', 'warn', `GPS Ogohlantirish: ${msg}`);
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 2000,
+        maximumAge: 1500,
         timeout: 10000
       }
     );
   }, [addLog]);
+
+  // Sahifa yuklanganda planshet GPS ini avtomatik ishga tushirish
+  useEffect(() => {
+    startRealGPS();
+  }, [startRealGPS]);
+
+  // Planshetning haqiqiy GPS va Giroskopini WebSocket orqali serverga (VPS / Pi 5) doimiy uzatish sikli
+  useEffect(() => {
+    const syncTimer = setInterval(() => {
+      const h = headingService.getState();
+      const hasGps = isLocalGpsActiveRef.current && gps.isReal;
+      const hasGyro = h && (h.source === 'device' || typeof h.heading === 'number');
+
+      if (hasGps || hasGyro) {
+        const payload = {
+          type: 'tablet_telemetry',
+          gps: hasGps ? {
+            lat: gps.latitude,
+            lon: gps.longitude,
+            alt: gps.altitude,
+            acc: gps.accuracy,
+            speed: gps.speed,
+            heading: h?.heading ?? gps.heading,
+            t: gps.timestamp,
+            isReal: true
+          } : undefined,
+          gyro: {
+            heading: h?.heading ?? gps.heading,
+            pitch: h?.pitch ?? 0,
+            roll: h?.roll ?? 0,
+            rate: h?.rate ?? 0,
+            source: h?.source ?? 'device'
+          }
+        };
+        lidarSerialService.sendWsJson(payload);
+      }
+    }, 250);
+
+    return () => clearInterval(syncTimer);
+  }, [gps]);
+
+  // Boshqa operator qurilmasi uchun: VPS / WebSocket dan planshet GPS va Giroskopini qabul qilish
+  useEffect(() => {
+    lidarSerialService.setOnRemoteTelemetry((data: any) => {
+      // Agar bu qurilmada o'zining apparat GPS i faol bo'lmasa, serverdan kelganini qo'llaymiz
+      if (!isLocalGpsActiveRef.current && data) {
+        if (data.gps && typeof data.gps.lat === 'number' && typeof data.gps.lon === 'number') {
+          const g = data.gps;
+          navigationService.pushRemote({
+            lat: g.lat,
+            lon: g.lon,
+            heading: g.heading || 0,
+            speed: (g.speed || 0) / 3.6,
+            hsrc: 'device',
+            psrc: 'gps',
+            acc: g.acc || 4.0,
+            gpsAgeS: 0
+          });
+          headingService.pushGps(g.heading || 0, g.speed || 0);
+          setGps({
+            latitude: g.lat,
+            longitude: g.lon,
+            altitude: g.alt ?? 340,
+            accuracy: g.acc ?? 4.0,
+            speed: g.speed ?? 0,
+            heading: Math.round(g.heading ?? 0),
+            timestamp: g.t || Date.now(),
+            isReal: true,
+            status: 'ONLINE',
+            error: undefined
+          });
+        }
+        if (data.gyro && typeof data.gyro.heading === 'number') {
+          headingService.ingestTelemetry({
+            yaw: data.gyro.heading,
+            pitch: data.gyro.pitch,
+            roll: data.gyro.roll,
+            rate: data.gyro.rate
+          });
+        }
+      }
+    });
+
+    return () => {
+      lidarSerialService.setOnRemoteTelemetry(null);
+    };
+  }, []);
 
   // GPS MANBAI:
   //  - robot planshet: o'zining GPS i (haqiqiy joylashuv), operatorlarga telemetriya orqali uzatiladi;
@@ -791,8 +875,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const apply = (role: string) => {
       unsubFleet?.();
       unsubFleet = null;
-      stopLocal();
-      if (role === 'robot') {
+      if (role === 'robot' || isLocalGpsActiveRef.current) {
         navigationService.setRemoteMode(false);
         startRealGPS();
         return;

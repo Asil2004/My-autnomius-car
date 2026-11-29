@@ -173,6 +173,11 @@ async def handle_vps_command(http: httpx.AsyncClient, msg: dict):
             await http.get(f"{LOCAL_HUB_URL}/siren", timeout=1.5)
         elif mtype == "lane_toggle":
             await http.get(f"{LOCAL_HUB_URL}/api/lane/toggle", timeout=1.5)
+        elif mtype in ("tablet_telemetry", "gps", "gyro"):
+            try:
+                await http.post(f"{LOCAL_HUB_URL}/api/gps", json=msg, timeout=1.5)
+            except Exception:
+                pass
         elif mtype == "ptz_move":
             payload = {
                 "pan": float(msg.get("pan", 0)),

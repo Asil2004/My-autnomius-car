@@ -73,6 +73,11 @@ class LidarSerialService {
   private currentPortName = '';
   private frameListeners = new Set<FrameCallback>();
   private stopCm = 35;
+  private onRemoteTelemetry: ((data: any) => void) | null = null;
+
+  public setOnRemoteTelemetry(cb: ((data: any) => void) | null) {
+    this.onRemoteTelemetry = cb;
+  }
 
   // 360-graduslik kesh (0 = bo'sh / to'siq yo'q)
   private distances: number[] = new Array(360).fill(0);
@@ -382,6 +387,9 @@ class LidarSerialService {
           try {
             const data = JSON.parse(event.data);
             this.ingestRemoteLidar(data, 'websocket');
+            if (this.onRemoteTelemetry) {
+              this.onRemoteTelemetry(data);
+            }
           } catch (_) {}
         };
 

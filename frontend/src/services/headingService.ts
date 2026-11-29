@@ -149,6 +149,9 @@ class HeadingService {
         if (isFinite(p)) this.rollOffset = p;
       }
     } catch {}
+
+    // Planshet saytni ochishi bilanoq giroskop va kompas tinglovchisini avtomatik ishga tushirish
+    this.syncDeviceListener();
   }
 
   getMode() {
@@ -507,7 +510,7 @@ class HeadingService {
   // Qurilma sensori: giroskop + magnitometr (brauzer sensor fusion qilib, absolyut azimut beradi)
   // ---------------------------------------------------------------------------
   private syncDeviceListener() {
-    const want = this.listeners.size > 0 && (this.mode === 'auto' || this.mode === 'device');
+    const want = typeof window !== 'undefined' && (this.mode === 'auto' || this.mode === 'device');
     if (want === this.deviceListening || typeof window === 'undefined') return;
     if (want) {
       this.deviceHandler = (e: DeviceOrientationEvent) => {

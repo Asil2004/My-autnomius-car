@@ -107,6 +107,9 @@ class RobotSlot:
         self.strobe = False
         self.siren = False
         self.lane_following = False
+        self.gps: Dict[str, Any] = {}
+        self.gyro: Dict[str, Any] = {}
+        self.nav: Dict[str, Any] = {}
         self._send_lock = asyncio.Lock()
 
     def push_webcam_frame(self, jpg: bytes):
@@ -366,7 +369,14 @@ async def operator_ws(websocket: WebSocket):
     async def sender_loop():
         while True:
             cur = get_robot(robot_id)
-            await websocket.send_text(json.dumps(cur.lidar_payload, separators=(",", ":")))
+            payload = dict(cur.lidar_payload)
+            if cur.gps:
+                payload["gps"] = cur.gps
+            if cur.gyro:
+                payload["gyro"] = cur.gyro
+            if cur.nav:
+                payload["nav"] = cur.nav
+            await websocket.send_text(json.dumps(payload, separators=(",", ":")))
             await asyncio.sleep(0.1)
 
     async def receiver_loop():
@@ -385,6 +395,14 @@ async def operator_ws(websocket: WebSocket):
                         cur.siren = bool(msg.get("state", not cur.siren))
                     elif mtype == "cmd" and msg.get("cmd") not in ("HEARTBEAT", "H", "PING"):
                         cur.patrol_mode = "MANUAL"
+                    await cur.send_command(msg)
+                elif mtype in ("tablet_telemetry", "gps", "gyro"):
+                    if "gps" in msg and isinstance(msg["gps"], dict):
+                        cur.gps = msg["gps"]
+                    if "gyro" in msg and isinstance(msg["gyro"], dict):
+                        cur.gyro = msg["gyro"]
+                    if "nav" in msg and isinstance(msg["nav"], dict):
+                        cur.nav = msg["nav"]
                     await cur.send_command(msg)
             except Exception:
                 pass
@@ -425,10 +443,32 @@ def api_status(robot_id: Optional[str] = None):
         "strobe": slot.strobe,
         "siren": slot.siren,
         "lane_following": slot.lane_following,
+        "gps": slot.gps,
+        "gyro": slot.gyro,
+        "nav": slot.nav,
         "webcam": slot.webcam_status(),
         "ptz": slot.ptz_status(),
         "esp32": slot.esp32_meta,
     }
+
+
+@app.api_route("/api/gps", methods=["GET", "POST"])
+async def api_gps_route(request: Request, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    if request.method == "POST":
+        try:
+            body = await request.json()
+            if "gps" in body and isinstance(body["gps"], dict):
+                slot.gps = body["gps"]
+            if "gyro" in body and isinstance(body["gyro"], dict):
+                slot.gyro = body["gyro"]
+            if "nav" in body and isinstance(body["nav"], dict):
+                slot.nav = body["nav"]
+            await slot.send_command({"type": "tablet_telemetry", "gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav})
+            return {"ok": True, "gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav}
+        except Exception as e:
+            return JSONResponse(status_code=400, content={"error": str(e)})
+    return {"gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav}
 
 
 @app.get("/api/webcam/status")
