@@ -1179,6 +1179,21 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // ESP32 safety taymeri uzilib qolmasligi uchun harakat davomida har 250ms da keep-alive yuboriladi
     if (cmd !== 'S') {
       heartbeatRef.current = window.setInterval(() => {
+        // Harakat davomida to'siq paydo bo'lsa: keep-alive F yuborishni to'xtatamiz (robot "yur-to'xta" bo'lib titramasin)
+        if (isGoingForward) {
+          const o = lidarSerialService.getObstacleInfo();
+          if (o.isBlocked && Date.now() - o.lastUpdated < 2500) {
+            if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+            heartbeatRef.current = null;
+            currentCmdRef.current = 'S';
+            setLastCommand('S');
+            setIsMoving(false);
+            sendRawToESP32('S');
+            tacticalAudio.playObstacleAlert();
+            addLog('AI', 'error', `🛑 LIDAR AVTOTORMOZ: To'siq (${o.frontCm} sm)! Oldinga harakat to'xtatildi.`);
+            return;
+          }
+        }
         sendRawToESP32(espCmd);
       }, 250);
     }

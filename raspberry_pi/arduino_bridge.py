@@ -43,6 +43,8 @@ class ArduinoBridge:
         self.last_cmd = 'S'
         self.current_speed = 2 # 1, 2, 3
         self.obstacle_warning = False
+        # Xavfsizlik nazorati (LiDAR) oldinda to'siq ko'rganda True: oldinga buyruqlar ESP32 ga yuborilmaydi
+        self.forward_blocked = False
         self.last_rx_msg = ""
         self.logs = []
         self.lock = threading.Lock()
@@ -201,10 +203,16 @@ class ArduinoBridge:
         cmd = cmd.upper().strip()
         with self.lock:
             # Oldinda to'siq bo'lsa oldinga yurishni bloklash (orqaga va burilishlar OCHIQ)
-            if cmd in ('F', 'G', 'I') and (self.sonars["front"] <= 25 or self.obstacle_warning):
-                print(f"[Arduino] [!] Oldinda to'siq bor ({self.sonars['front']} sm)! Harakat to'xtatildi.")
-                self.last_cmd = 'S'
-                self._add_log(f"BLOKLANDI: Oldinda to'siq ({self.sonars['front']} sm)!")
+            if cmd in ('F', 'G', 'I', 'Q', 'E') and (self.forward_blocked or self.sonars["front"] <= 25 or self.obstacle_warning):
+                # Robot allaqachon to'xtagan: qayta-qayta S yozilmaydi va log to'lmaydi (keep-alive har 250 ms keladi)
+                if self.last_cmd != 'S':
+                    self.last_cmd = 'S'
+                    if self.is_hardware and self.ser and self.ser.is_open:
+                        try:
+                            self.ser.write(b'S')
+                        except Exception:
+                            pass
+                    self._add_log("BLOKLANDI: Oldinda to'siq! Oldinga harakat qulflangan.")
                 return False
 
             # Migalka buyrug'i harakat holatini o'zgartirmaydi (robot "yurmoqda" deb ko'rinmasin)

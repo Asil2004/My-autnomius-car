@@ -292,8 +292,11 @@ void buyruqniBajar(char xarf) {
     case 'Q': oldingaYur(yarimKuch, tezlik); break;     // Oldinga-chapga yoy: chap 50% oldinga, o'ng 100% oldinga
     case 'I':
     case 'E': oldingaYur(tezlik, yarimKuch); break;     // Oldinga-o'ngga yoy: chap 100% oldinga, o'ng 50% oldinga
-    case 'H': orqagaYur(yarimKuch, tezlik); break;      // Orqaga-chapga: chap 50% orqaga, o'ng 100% orqaga
-    case 'J': orqagaYur(tezlik, yarimKuch); break;      // Orqaga-o'ngga: chap 100% orqaga, o'ng 50% orqaga
+    // Orqaga burilish: robotda rul yo'q, old g'ildiraklar erkin aylanadi (differensial boshqaruv). Orqaga yurganda
+    // robot BURILISH TOMONIDAGI emas, QARSHI tomondagi g'ildiraklar sekinlashganda o'sha tomonga buriladi
+    // (avval teskari edi: S+D bosilganda robot orqaga-CHAPGA ketardi)
+    case 'H': orqagaYur(tezlik, yarimKuch); break;      // Orqaga-chapga: chap 100% orqaga, o'ng 50% orqaga
+    case 'J': orqagaYur(yarimKuch, tezlik); break;      // Orqaga-o'ngga: chap 50% orqaga, o'ng 100% orqaga
     case 'S': toxta(); break;                           // To'xtash
     case '1': tezlik = 130; break;                      // 1-tezlik (sekin)
     case '2': tezlik = 190; break;                      // 2-tezlik (o'rtacha)
@@ -786,7 +789,8 @@ void handleMove() {
     }
 
     if (jy < -15) {
-      orqagaYur(chapKuch, ongKuch);
+      // Orqaga: burilish tomoni teskari (H/J bilan bir xil mantiq)
+      orqagaYur(ongKuch, chapKuch);
     } else {
       oldingaYur(chapKuch, ongKuch);
     }
@@ -898,7 +902,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
           int ongKuch = baseKuch;
           if (jx < 0) chapKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
           else if (jx > 0) ongKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
-          if (jy < -15) orqagaYur(chapKuch, ongKuch);
+          if (jy < -15) orqagaYur(ongKuch, chapKuch); // Orqaga: burilish tomoni teskari (H/J bilan bir xil)
           else oldingaYur(chapKuch, ongKuch);
         }
       }

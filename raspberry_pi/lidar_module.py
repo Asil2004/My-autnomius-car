@@ -322,15 +322,21 @@ class LidarModule:
 
     def get_sectors(self):
         """4 ta asosiy yo'nalish bo'yicha eng yaqin masofalar (metrlarda)"""
+        # Robotning o'z korpusi / LiDAR yonidagi qismlar (shuncha yaqin nuqtalar to'siq emas). LIDAR_SELF_FILTER_M bilan o'zgartiriladi
+        self_filter = float(os.environ.get("LIDAR_SELF_FILTER_M", "0.15"))
         with self.lock:
             def min_in_range(start_deg, end_deg):
                 vals = []
                 for a in range(start_deg, end_deg):
                     idx = (a % 360 + 360) % 360
                     d = self.scan_distances[idx]
-                    if d > 0.08:
+                    if d > self_filter:
                         vals.append(d)
-                return min(vals) if vals else 9.9
+                if not vals:
+                    return 9.9
+                # Bitta shovqin nuqtasi to'siq hisoblanmasin: eng yaqin 2-nuqta olinadi (haqiqiy to'siq bir nechta nuqta beradi)
+                vals.sort()
+                return vals[1] if len(vals) > 1 else vals[0]
 
             front = min_in_range(-30, 30)
             right = min_in_range(60, 120)

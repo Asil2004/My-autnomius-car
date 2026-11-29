@@ -276,10 +276,16 @@ def safety_supervisor_loop():
        - SENTRY_STATIONARY: Statsionar 360° perimetr kuzatuvi
     """
     global patrol_mode
+    # Gisterezis: LiDAR 0.45 m da qulflaydi, 0.55 m dan oshib, yo'l 0.5 s ochiq tursagina ochiladi. Aks holda chegarada
+    # (yoki kamera aniqlashi miltillaganda) robot "yur-to'xta-yur" bo'lib titraydi: operator har 250 ms da F yuboradi,
+    # nazorat esa S yuboradi. Qulf paytida F/G/I/Q/E ESP32 ga umuman o'tkazilmaydi (arduino.forward_blocked)
+    blocked = False
+    clear_since = 0.0
     while True:
         try:
-            front_blocked = lidar.is_front_blocked(safe_distance=0.45)
-            
+            front_m = lidar.get_sectors()["front"]
+            front_blocked = front_m <= (0.55 if blocked else 0.45)
+
             # YOLOv8 To'siqlar tekshiruvi (Odam, Hayvon, Beton To'siq, Ariq)
             yolo_blocked = False
             yolo_evasion = 'CLEAR'
@@ -297,8 +303,24 @@ def safety_supervisor_loop():
                 is_hazard = front_blocked or yolo_blocked or (obstacle_override_distance is not None and obstacle_override_distance <= 0.45)
                 arduino.set_sim_obstacle(is_hazard)
 
+            # Qulf holati (gisterezis + 0.5 s ochiq kutish)
+            if is_hazard:
+                clear_since = 0.0
+                if not blocked:
+                    blocked = True
+                    arduino.forward_blocked = True
+                    print(f"[Xavfsizlik Nazorati] To'siq (LiDAR {front_m:.2f} m{', YOLO' if yolo_blocked else ''})! Oldinga qulflandi.")
+            elif blocked:
+                if not clear_since:
+                    clear_since = time.time()
+                elif time.time() - clear_since >= 0.5:
+                    blocked = False
+                    arduino.forward_blocked = False
+                    arduino._add_log(f"🟢 Yo'l ochildi ({front_m:.2f} m). Oldinga harakat ruxsat.")
+            is_hazard = blocked
+
             # 1. Favqulodda to'siq tormozi (Barcha harakatlanayotgan rejimlarda)
-            if is_hazard and arduino.last_cmd in ('F', 'G', 'I'):
+            if is_hazard and arduino.last_cmd in ('F', 'G', 'I', 'Q', 'E'):
                 arduino.send_command('S')
                 if closest_yolo:
                     lbl = closest_yolo.get("label", "To'siq")
