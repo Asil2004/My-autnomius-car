@@ -9,6 +9,7 @@ echo "=================================================================="
 
 # 1. Eski jarayonlar va loglarni tozalash
 pkill -9 -f "cloudflared tunnel" 2>/dev/null || true
+pkill -9 -f "client_id='tunnel_pub'" 2>/dev/null || true
 rm -f /tmp/tunnel.log /tmp/cloudflared_url.txt
 
 # 2. cloudflared dasturi mavjudligini tekshirish

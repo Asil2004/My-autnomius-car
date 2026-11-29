@@ -126,6 +126,8 @@ class CameraModule:
         self._open_capture()
         
         # Oqimni fon siklida boshlash
+        self._yolo_input = None
+        self._yolo_thread = None
         self.thread = threading.Thread(target=self._capture_loop, daemon=True)
         self.thread.start()
 
@@ -329,6 +331,26 @@ class CameraModule:
         cv2.putText(frame, f"FPS: {self.fps:.1f}", (w - 110, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 229, 255), 1)
         return frame
 
+    def _ensure_yolo_worker(self):
+        if getattr(self, "_yolo_thread", None) is not None:
+            return
+        self._yolo_thread = threading.Thread(target=self._yolo_loop, daemon=True)
+        self._yolo_thread.start()
+
+    def _yolo_loop(self):
+        """YOLOv8 ni alohida threadda, eng so'nggi kadrda yuritadi (kadr oqimini bloklamaydi)."""
+        last = None
+        while self.running:
+            f = getattr(self, "_yolo_input", None)
+            if f is None or f is last:
+                time.sleep(0.01)
+                continue
+            last = f
+            try:
+                obstacle_detector.process_frame(f.copy())
+            except Exception:
+                time.sleep(0.1)
+
     def _capture_loop(self):
         fps_counter = 0
         t0 = time.time()
@@ -349,8 +371,11 @@ class CameraModule:
             if frame is not None and HAS_OPENCV:
                 # 1. YOLOv8 va Relyef To'siqlari Deteksiyasi (Odam, Hayvon, Beton To'siq, Ariq)
                 if obstacle_detector is not None and (self.source == 0 or "logitech" in self.name.lower()):
+                    # Og'ir YOLO fon threadda ishlaydi; bu yerda faqat keshdan chizamiz
+                    self._yolo_input = frame
+                    self._ensure_yolo_worker()
                     try:
-                        frame, _, _ = obstacle_detector.process_frame(frame)
+                        frame = obstacle_detector.draw_cached(frame)
                     except Exception:
                         pass
 

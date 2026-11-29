@@ -233,11 +233,11 @@ class YoloObstacleDetector:
         # 1. YOLOv8 Inflyatsiyasi
         if self.is_loaded and self.model is not None:
             try:
-                # 720p kadrni 640x384 ga kichraytirib tezkor yugurtirish
+                # Pi 5 CPU uchun imgsz=320 (~45-60ms)
                 results = self.model.predict(
                     frame,
                     conf=self.conf_thresh,
-                    imgsz=640,
+                    imgsz=320,
                     verbose=False,
                     device='cpu'
                 )
@@ -308,7 +308,29 @@ class YoloObstacleDetector:
             self.evasion_dir = evasion_dir
 
         # 4. Kadrga Taktik Annotatsiya Chizish
-        annotated = frame.copy()
+        annotated = self._draw(frame.copy(), current_detections, is_blocked, closest)
+
+        summary = {
+            "is_blocked": is_blocked,
+            "evasion": evasion_dir,
+            "closest": closest.to_dict() if closest else None,
+            "total": len(current_detections)
+        }
+
+        return annotated, [d.to_dict() for d in current_detections], summary
+
+    def draw_cached(self, frame: np.ndarray) -> np.ndarray:
+        """Oxirgi aniqlangan to'siqlarni (kesh) kadr ustiga chizadi — inferensiyasiz, juda tez."""
+        with self.lock:
+            dets = list(self.last_detections)
+            blocked = self.is_blocked
+            closest = self.closest_obstacle
+        if not dets:
+            return frame
+        return self._draw(frame, dets, blocked, closest)
+
+    def _draw(self, annotated: np.ndarray, current_detections, is_blocked, closest) -> np.ndarray:
+        h, w = annotated.shape[:2]
         for det in current_detections:
             x1, y1, x2, y2 = det.box
             dist_str = f"{det.distance_m:.1f}m"
@@ -340,14 +362,7 @@ class YoloObstacleDetector:
             cv2.rectangle(annotated, (10, 10), (w - 10, 42), (0, 0, 220), -1)
             cv2.putText(annotated, banner, (20, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
 
-        summary = {
-            "is_blocked": is_blocked,
-            "evasion": evasion_dir,
-            "closest": closest.to_dict() if closest else None,
-            "total": len(current_detections)
-        }
-
-        return annotated, [d.to_dict() for d in current_detections], summary
+        return annotated
 
     def get_status(self) -> Dict[str, Any]:
         """Tizim telemetriyasi uchun so'nggi holat"""

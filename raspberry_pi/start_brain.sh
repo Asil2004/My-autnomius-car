@@ -15,6 +15,8 @@ pkill -9 -f "camera_server" 2>/dev/null || true
 pkill -9 -f "vps_uplink" 2>/dev/null || true
 pkill -9 -f "start_tunnel" 2>/dev/null || true
 pkill -9 -f "cloudflared" 2>/dev/null || true
+pkill -9 -f "client_id='tunnel_pub'" 2>/dev/null || true
+pkill -9 -f "ptz_camera_launcher|vps_uplink|qalqon_brain" 2>/dev/null || true
 pkill -9 -f "uvicorn" 2>/dev/null || true
 fuser -k -9 8000/tcp 8080/tcp 8090/tcp 67/udp 2>/dev/null || true
 sleep 1

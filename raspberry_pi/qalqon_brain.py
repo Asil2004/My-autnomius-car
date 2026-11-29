@@ -739,15 +739,14 @@ def get_webcam_status():
 
 @app.get("/api/webcam/snapshot")
 def get_webcam_snapshot():
-    frame = camera.get_front_frame() if hasattr(camera, 'get_front_frame') else getattr(camera, 'latest_frame', None)
-    if frame is None:
-        return JSONResponse(status_code=503, content={"error": "Kamera kadri tayyor emas"})
+    jpeg = None
     try:
-        import cv2
-        _, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
-        return Response(content=buf.tobytes(), media_type="image/jpeg", headers={"Access-Control-Allow-Origin": "*"})
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        jpeg = camera.get_jpeg()
+    except Exception:
+        pass
+    if not jpeg:
+        return JSONResponse(status_code=503, content={"error": "Kamera kadri tayyor emas"})
+    return Response(content=jpeg, media_type="image/jpeg", headers={"Access-Control-Allow-Origin": "*"})
 
 PTZ_SERVER_URL = os.environ.get("PTZ_SERVER_URL", "http://localhost:8090")
 
