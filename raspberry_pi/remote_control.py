@@ -30,10 +30,20 @@ from fastapi.responses import JSONResponse
 
 MOVE_CMDS = {"F", "B", "L", "R", "Q", "E"}
 ALL_CMDS = MOVE_CMDS | {"S", "U", "D"}
-# Masofaviy admin kira oladigan yo'llar (boshqa hammasi yopiq)
+# Ommaviy monitoring va video oqimlari (token talab qilinmaydi)
+PUBLIC_PATHS = {
+    "/", "/api/status", "/api/telemetry", "/api/health",
+    "/api/webcam/stream", "/api/webcam/status", "/stream.mjpg", "/video_feed",
+    "/camera/stream", "/camera/ptz/status", "/camera/ptz/move", "/camera/ptz/stop",
+    "/ws", "/cockpit", "/strobe", "/siren", "/openapi.json", "/docs", "/favicon.svg", "/shield.svg"
+}
+
+# Masofaviy admin kira oladigan yo'llar
 ADMIN_PATHS = {
-    "/cmd", "/api/telemetry", "/stream.mjpg", "/video_feed", "/api/health",
-    "/api/remote/status", "/strobe", "/siren", "/openapi.json"
+    "/cmd", "/api/telemetry", "/api/status", "/api/health",
+    "/api/webcam/stream", "/api/webcam/status", "/stream.mjpg", "/video_feed",
+    "/camera/stream", "/camera/ptz/status", "/camera/ptz/move", "/camera/ptz/stop",
+    "/api/remote/status", "/strobe", "/siren", "/openapi.json", "/api/esp32/cmd", "/api/esp32/joystick"
 }
 
 
@@ -206,10 +216,17 @@ class RemoteControl:
             if remote.is_remote(headers, client_host):
                 request.state.src = "admin"
                 if request.method != "OPTIONS":
-                    ok, status, msg = remote._check_token(headers, request.query_params.get("token"), client_host)
-                    if not ok:
-                        return JSONResponse({"status": "denied", "message": msg}, status_code=status)
-                    if request.url.path not in ADMIN_PATHS:
+                    path = request.url.path
+                    # Ommaviy monitoring, video oqimi va telemetriya har doim ochiq
+                    if path in PUBLIC_PATHS or path.startswith(("/assets", "/images", "/models", "/faces", "/camera")):
+                        return await call_next(request)
+
+                    # Agar token o'rnatilgan bo'lsa tekshiramiz
+                    if remote.token:
+                        ok, status, msg = remote._check_token(headers, request.query_params.get("token"), client_host)
+                        if not ok:
+                            return JSONResponse({"status": "denied", "message": msg}, status_code=status)
+                    if path not in ADMIN_PATHS and not path.startswith("/api/esp32"):
                         return JSONResponse({"status": "forbidden", "message": "Bu yo'l masofaviy admin uchun yopiq"}, status_code=403)
             else:
                 request.state.src = "local"
