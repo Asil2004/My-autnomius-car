@@ -121,12 +121,20 @@ def detect_hardware_ports():
         if not arduino_p and remaining:
             arduino_p = remaining[0]
 
-        # Agar LiDAR aniqlanmagan bo'lsa, lekin 2 ta port bo'lsa:
+        # Agar LiDAR aniqlanmagan bo'lsa, lekin kamida 2 ta port bo'lsa:
         if not lidar_p and len(all_ports) >= 2:
             if arduino_p == all_ports[0]:
                 lidar_p = all_ports[1]
             else:
                 lidar_p = all_ports[0]
+
+        # Agar faqat 1 ta port bo'lsa, uni ikkala qurilmaga ham berib yubormaslik:
+        if len(all_ports) == 1:
+            if lidar_p:
+                arduino_p = None
+            else:
+                arduino_p = all_ports[0]
+                lidar_p = None
 
     except Exception as e:
         print(f"[Port Detection] Ogohlantirish: {e}")
@@ -134,12 +142,16 @@ def detect_hardware_ports():
     return lidar_p, arduino_p
 
 lidar_port_detected, arduino_port_detected = detect_hardware_ports()
+if lidar_port_detected and arduino_port_detected and lidar_port_detected == arduino_port_detected:
+    # Port to'qnashuvi bo'lmasligi uchun
+    arduino_port_detected = None
+
 if lidar_port_detected:
     print(f"[Tizim] 🛰️ Aniqlangan LiDAR Porti: {lidar_port_detected} (230400 baud)")
 if arduino_port_detected:
     print(f"[Tizim] 🎮 Aniqlangan ESP32 Porti:  {arduino_port_detected} (115200 baud)")
 
-lidar = LidarModule(port=lidar_port_detected)
+lidar = LidarModule(port=lidar_port_detected, exclude_ports=[arduino_port_detected] if arduino_port_detected else [])
 camera = MultiCameraManager()
 arduino = ArduinoBridge(port=arduino_port_detected, exclude_ports=[lidar.port] if lidar.port else [])
 watchdog = QalqonWatchdogDaemon(arduino_bridge=arduino, failsafe_timeout_sec=0.65)

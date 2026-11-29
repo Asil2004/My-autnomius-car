@@ -85,6 +85,10 @@ def resolve_video_device(source):
     devs = usb_video_devices()
     if devs:
         return devs[source] if 0 <= source < len(devs) else None
+    if sys.platform.startswith("linux"):
+        if os.path.exists(f"/dev/video{source}"):
+            return source
+        return None
     return source
 
 

@@ -71,9 +71,10 @@ def parse_ld19_packet(pkt: bytes):
 
 
 class LidarModule:
-    def __init__(self, port: str = None, baudrate: int = 230400):
+    def __init__(self, port: str = None, baudrate: int = 230400, exclude_ports: list = None):
         self.port = port
         self.baudrate = baudrate
+        self.exclude_ports = exclude_ports or []
         self.is_hardware = False
         self.running = True
         
@@ -130,7 +131,7 @@ class LidarModule:
         # 1. Haqiqiy LiDAR (STL-19P / LD19) ma'lumot berayotgan portni 230400 baudda qidirish
         all_cand = glob.glob('/dev/ttyUSB*') + glob.glob('/dev/serial0') + glob.glob('/dev/ttyAMA0')
         for p in all_cand:
-            if arduino_port and p == arduino_port:
+            if p in self.exclude_ports or (arduino_port and p == arduino_port):
                 continue
             try:
                 s = serial.Serial(p, self.baudrate, timeout=0.35)
@@ -143,12 +144,12 @@ class LidarModule:
         
         # 2. Agar hali paket aniqlanmagan bo'lsa (boshlang'ich quvvatlanish)
         for p in all_cand:
-            if arduino_port and p == arduino_port:
+            if p in self.exclude_ports or (arduino_port and p == arduino_port):
                 continue
             return p
         if list_ports:
             for p in list_ports.comports():
-                if arduino_port and p.device == arduino_port:
+                if p.device in self.exclude_ports or (arduino_port and p.device == arduino_port):
                     continue
                 desc = f"{p.description} {p.manufacturer or ''} {getattr(p, 'hwid', '')}".lower()
                 if any(k in desc for k in ("lidar", "stl-19", "ld19", "stl19p", "rplidar")):
