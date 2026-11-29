@@ -768,6 +768,10 @@ for static_file in ("favicon.svg", "shield.svg", "icons.svg"):
 
 
 @app.get("/")
+@app.get("/robot")
+@app.get("/operator")
+@app.get("/hud")
+@app.get("/cockpit")
 def serve_index():
     index_file = REPO_ROOT / "index.html"
     if index_file.is_file():

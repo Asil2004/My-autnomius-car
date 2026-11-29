@@ -47,14 +47,15 @@ const load = (): CamLinkSettings => {
     /* buzilgan bo'lsa standart qiymatlar */
   }
 
-  // URL parametr yoki hash orqali rolni bir zumda aniqlash
+  // URL parametr, pathname yoki hash orqali rolni bir zumda aniqlash
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
     const qRole = params.get('role');
     const hash = window.location.hash.toLowerCase();
-    if (qRole === 'robot' || hash === '#robot') {
+    const path = window.location.pathname.toLowerCase();
+    if (qRole === 'robot' || hash === '#robot' || path.endsWith('/robot') || path.includes('/robot')) {
       raw.role = 'robot';
-    } else if (qRole === 'operator' || hash === '#operator') {
+    } else if (qRole === 'operator' || hash === '#operator' || path.endsWith('/operator') || path.includes('/operator')) {
       raw.role = 'operator';
     }
   }

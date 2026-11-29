@@ -1788,6 +1788,8 @@ COCKPIT_HTML = """<!DOCTYPE html>
 """
 
 @app.get("/")
+@app.get("/robot")
+@app.get("/operator")
 def root_ui():
     """Asosiy interfeys: Agar React Frontend (Meta Quest 2 VR / HUD) mavjud bo'lsa uni ochadi, aks holda Mobile Cockpit"""
     index_file = os.path.join(ROOT_DIR, "index.html")

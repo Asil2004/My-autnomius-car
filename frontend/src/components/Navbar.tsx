@@ -56,9 +56,28 @@ export const Navbar: React.FC<NavbarProps> = ({ onLockScreen, onOpenController, 
               IIV-ROBOT-01
             </span>
           </div>
-          <div className="text-[11px] font-mono text-tactical-500 flex items-center space-x-1.5">
-            <Radio className="w-3 h-3 text-emerald-400" />
-            <span className="text-emerald-400">OPERATOR PANEL</span>
+          <div className="text-[11px] font-mono flex items-center space-x-1.5 mt-0.5">
+            {isOperator ? (
+              <button
+                type="button"
+                onClick={() => camLinkSettings.set({ role: 'robot' })}
+                title="Robot Planshet rejimiga o'tish (GPS va Giroskop uzatish)"
+                className="px-1.5 py-0.5 rounded bg-police-blue/20 hover:bg-police-blue/40 text-police-cyan border border-police-cyan/40 text-[10px] font-bold flex items-center gap-1 transition-all"
+              >
+                <Radio className="w-2.5 h-2.5 text-police-cyan" />
+                <span>🎮 OPERATOR (DISPETCHER)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => camLinkSettings.set({ role: 'operator' })}
+                title="Dispetcher Operator rejimiga o'tish (Kuzatuv va Boshqaruv)"
+                className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition-all"
+              >
+                <Radio className="w-2.5 h-2.5 text-amber-400" />
+                <span>🤖 ROBOT PLANSHET (GPS/IMU)</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
