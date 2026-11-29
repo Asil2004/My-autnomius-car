@@ -61,6 +61,11 @@ from arduino_bridge import ArduinoBridge
 from watchdog_daemon import QalqonWatchdogDaemon
 from remote_control import RemoteControl
 
+try:
+    from yolo_obstacle_detector import obstacle_detector
+except ImportError:
+    obstacle_detector = None
+
 START_TIME = time.time()
 
 print("\n" + "="*65)
@@ -263,18 +268,33 @@ def safety_supervisor_loop():
         try:
             front_blocked = lidar.is_front_blocked(safe_distance=0.45)
             
+            # YOLOv8 To'siqlar tekshiruvi (Odam, Hayvon, Beton To'siq, Ariq)
+            yolo_blocked = False
+            yolo_evasion = 'CLEAR'
+            closest_yolo = None
+            if obstacle_detector is not None:
+                yolo_st = obstacle_detector.get_status()
+                yolo_blocked = yolo_st.get("is_blocked", False)
+                yolo_evasion = yolo_st.get("evasion", "CLEAR")
+                closest_yolo = yolo_st.get("closest")
+
             if arduino.is_hardware:
                 sonar_front = arduino.get_sonars().get("front", 99)
-                is_hazard = front_blocked or (sonar_front <= 25) or arduino.obstacle_warning
+                is_hazard = front_blocked or yolo_blocked or (sonar_front <= 25) or arduino.obstacle_warning
             else:
-                is_hazard = front_blocked or (obstacle_override_distance is not None and obstacle_override_distance <= 0.45)
+                is_hazard = front_blocked or yolo_blocked or (obstacle_override_distance is not None and obstacle_override_distance <= 0.45)
                 arduino.set_sim_obstacle(is_hazard)
 
             # 1. Favqulodda to'siq tormozi (Barcha harakatlanayotgan rejimlarda)
             if is_hazard and arduino.last_cmd in ('F', 'G', 'I'):
                 arduino.send_command('S')
-                sonar_val = arduino.get_sonars().get("front", 18) if arduino.is_hardware else 18
-                arduino._add_log(f"🚨 TAZYIQ: Oldinda to'siq ({sonar_val} sm)! Avto-tormoz ishga tushdi.")
+                if closest_yolo:
+                    lbl = closest_yolo.get("label", "To'siq")
+                    dist = closest_yolo.get("distance_m", 1.0)
+                    arduino._add_log(f"🚨 YOLOv8 TO'SIQ: {lbl} ({dist}m)! Avtotormoz.")
+                else:
+                    sonar_val = arduino.get_sonars().get("front", 18) if arduino.is_hardware else 18
+                    arduino._add_log(f"🚨 TAZYIQ: Oldinda to'siq ({sonar_val} sm)! Avto-tormoz ishga tushdi.")
 
             # 2. GAP_FOLLOW (F1TENTH bo'sh yo'lak algoritmi)
             elif patrol_mode == "GAP_FOLLOW":
@@ -1076,6 +1096,7 @@ def get_telemetry():
         "siren": siren_active,
         "gps": latest_tablet_gps,
         "gyro": latest_tablet_gyro,
+        "yolo": obstacle_detector.get_status() if obstacle_detector is not None else {"is_loaded": False},
         "motion": {
             "last_cmd": ard_status["last_cmd"],
             "speed_level": ard_status["speed_level"],

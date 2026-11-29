@@ -257,9 +257,13 @@ export const LidarRadarView: React.FC = () => {
           });
         }
       } else {
+        const isCloudflare = cleanUrl.includes('.trycloudflare.com');
+        const customHelp = isCloudflare
+          ? " (Eslatma: Cloudflare tunnel har safar 'start_brain.sh' boshlanganda yangilanadi va :8000 porti kerak emas. Agar 'jarvis.nspi.uz' tizimida bo'lsangiz, quyidagi '🌐 Jarvis Cloud' tugmasini bosing!)"
+          : '';
         setPiPingStatus({
           ok: false,
-          text: `Pi 5 bilan aloqa yo'q: ${res.error || 'Ulanib bo‘lmadi'}. Server manzilini tekshiring yoki Pi 5 terminalida 'sudo bash start_brain.sh' ishga tushganligiga ishonch hosil qiling.`
+          text: `Pi 5 bilan aloqa yo'q: ${res.error || 'Ulanib bo‘lmadi'}.${customHelp} Server manzilini tekshiring yoki Pi 5 terminalida 'sudo bash start_brain.sh' ishga tushganligiga ishonch hosil qiling.`
         });
       }
     } catch (err: any) {
@@ -732,6 +736,31 @@ export const LidarRadarView: React.FC = () => {
                     placeholder="ws://192.168.1.100:8000/ws"
                     className="flex-1 bg-tactical-900 border border-tactical-700 rounded px-2 py-1 text-xs text-slate-200 font-mono focus:outline-none focus:border-police-cyan"
                   />
+                </div>
+
+                {/* Tezkor ulanish rejim tugmalari */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const host = typeof window !== 'undefined' && window.location.host ? window.location.host : 'jarvis.nspi.uz';
+                      const u = `wss://${host}/ws`;
+                      setWsUrl(u);
+                      if (typeof window !== 'undefined') localStorage.setItem('qalqon_lidar_ws', u);
+                    }}
+                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-police-blue/20 hover:bg-police-blue/40 text-police-cyan border border-police-cyan/30 flex items-center gap-1 transition-all"
+                  >
+                    🌐 Jarvis Cloud (WSS)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWsUrl('ws://192.168.1.10:8000/ws');
+                    }}
+                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-tactical-800 hover:bg-tactical-700 text-slate-300 border border-tactical-600 flex items-center gap-1 transition-all"
+                  >
+                    📶 Pi Lokal (192.168.1.10)
+                  </button>
                 </div>
 
                 <div className="flex gap-2">

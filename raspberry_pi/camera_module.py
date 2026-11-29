@@ -35,6 +35,11 @@ except ImportError:
     np = None
     HAS_OPENCV = False
 
+try:
+    from yolo_obstacle_detector import obstacle_detector
+except ImportError:
+    obstacle_detector = None
+
 
 # Raspberry Pi 5 da /dev/video0..7 (rp1-cfe, CSI) va /dev/video19..35 (pispbe ISP, hevc) plataning o'z tugunlari:
 # ulardan kadr o'qib bo'lmaydi. USB web-kamera odatda /dev/video8 va undan yuqorida bo'ladi.
@@ -338,7 +343,14 @@ class CameraModule:
                 frame = self._generate_synthetic_frame(sim_t)
 
             if frame is not None and HAS_OPENCV:
-                # Faqat avtonom yo'lak rejimi yoqilgan bo'lsa yo'lni tahlil qilish
+                # 1. YOLOv8 va Relyef To'siqlari Deteksiyasi (Odam, Hayvon, Beton To'siq, Ariq)
+                if obstacle_detector is not None and (self.source == 0 or "logitech" in self.name.lower()):
+                    try:
+                        frame, _, _ = obstacle_detector.process_frame(frame)
+                    except Exception:
+                        pass
+
+                # 2. Avtonom yo'lak rejimi yoqilgan bo'lsa yo'lni tahlil qilish
                 if self.auto_lane:
                     frame = self._process_lane(frame)
 
@@ -473,7 +485,7 @@ class MultiCameraManager:
     Kamera mavjud bo'lmaganda avtomatik sintetik test oqimini beradi.
     """
     CAMERA_NAMES = {
-        0: "Oldi Kamera / Linz-1 PTZ",
+        0: "Logitech 720p HD (Oldi Kamera)",
         1: "Orqa Kamera / Linz-2 PTZ",
         2: "Chap Yon / Linz-3 Gumbaz",
         3: "O'ng Yon Kamera (Right)"

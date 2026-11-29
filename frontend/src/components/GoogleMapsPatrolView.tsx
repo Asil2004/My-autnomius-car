@@ -80,7 +80,7 @@ interface Waypoint {
 }
 
 export const GoogleMapsPatrolView: React.FC = () => {
-  const { gps, startRealGPS, setActiveTab } = useRobot();
+  const { gps, startRealGPS, setActiveTab, cameraObstacle, setPatrolMode } = useRobot();
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -818,8 +818,9 @@ export const GoogleMapsPatrolView: React.FC = () => {
     }
     if (drawModeRef.current) setDrawing(false);
     stopPatrol();
+    setPatrolMode('AUTONOMOUS');
     autopilotService.start(waypointsRef.current, roundTrip);
-  }, [setDrawing, stopPatrol, roundTrip]);
+  }, [setDrawing, stopPatrol, roundTrip, setPatrolMode]);
 
   // Avtopilot "Carrot" (chiziqdagi joriy maqsad nuqta) ni xaritada chizish
   useEffect(() => {
@@ -1256,7 +1257,10 @@ export const GoogleMapsPatrolView: React.FC = () => {
                 {ap.active ? (
                   <button
                     type="button"
-                    onClick={() => autopilotService.stop('Operator to‘xtatdi')}
+                    onClick={() => {
+                      setPatrolMode('MANUAL');
+                      autopilotService.stop('Operator to‘xtatdi');
+                    }}
                     className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded font-mono text-sm font-black flex items-center justify-center gap-1.5 shadow transition-all active:scale-95"
                   >
                     <Square className="w-4 h-4 fill-white" />
@@ -1287,6 +1291,30 @@ export const GoogleMapsPatrolView: React.FC = () => {
               <Radio className="w-3 h-3 text-police-cyan animate-pulse" />
               Jonli GPS &amp; Sensor Telemetriyasi
             </span>
+          </div>
+
+          {/* YOLOv8 va Logitech 720p To'siqlar Ko'rsatkichi */}
+          <div className="p-2 rounded bg-tactical-900 border border-tactical-700/70 flex flex-col gap-1 text-[11px] font-mono">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-400 font-bold flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-police-cyan"></span>
+                Logitech 720p / YOLOv8:
+              </span>
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                cameraObstacle.isBlocked ? 'bg-rose-950 text-rose-300 border border-rose-500 animate-pulse' : 'bg-emerald-950 text-emerald-300 border border-emerald-500'
+              }`}>
+                {cameraObstacle.isBlocked ? 'TO`SIQ!' : 'YO`L OCHIQ'}
+              </span>
+            </div>
+            <div className="text-slate-300 text-[10px] flex items-center justify-between">
+              <span>Status: <b className="text-amber-300">{cameraObstacle.label || "Ochiq"}</b></span>
+              {cameraObstacle.distanceCm < 900 && (
+                <span>Masofa: <b className="text-police-cyan">{(cameraObstacle.distanceCm / 100).toFixed(1)}m</b></span>
+              )}
+            </div>
+            <div className="text-[9px] text-slate-400">
+              Klasslar: Odam, Hayvon, Beton To'siq, Ariq / Chuqurlik
+            </div>
           </div>
 
                     <div className="bg-tactical-900/90 border border-tactical-700/60 p-1.5 rounded flex items-center justify-between text-xs font-mono mb-1">

@@ -35,8 +35,8 @@ if ! python3 -c "import fastapi, uvicorn, serial, cv2, websockets, paho.mqtt, ht
     echo "[!] FastAPI, MQTT va tizim kutubxonalari o'rnatilmoqda..."
     sudo apt-get update -y
     sudo apt-get install -y python3-pip python3-fastapi python3-uvicorn python3-serial python3-opencv python3-numpy python3-websockets python3-paho-mqtt python3-httpx 2>/dev/null || true
-    pip3 install --break-system-packages fastapi uvicorn websockets pyserial opencv-python numpy paho-mqtt httpx 2>/dev/null || \
-    pip3 install fastapi uvicorn websockets pyserial opencv-python numpy paho-mqtt httpx 2>/dev/null || true
+    pip3 install --break-system-packages fastapi uvicorn websockets pyserial opencv-python numpy paho-mqtt httpx ultralytics 2>/dev/null || \
+    pip3 install fastapi uvicorn websockets pyserial opencv-python numpy paho-mqtt httpx ultralytics 2>/dev/null || true
 fi
 
 cd "$(dirname "$0")"

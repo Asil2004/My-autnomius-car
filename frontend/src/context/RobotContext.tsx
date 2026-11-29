@@ -427,6 +427,17 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (typeof j?.siren === 'boolean') {
               setSirenActive(j.siren);
             }
+            if (j?.yolo && typeof j.yolo === 'object') {
+              const y = j.yolo;
+              if (y.closest) {
+                const distCm = Math.round((y.closest.distance_m || 1.0) * 100);
+                updateCameraObstacle(
+                  distCm,
+                  `YOLOv8: ${y.closest.label || "To'siq"}`,
+                  y.evasion || 'CLEAR'
+                );
+              }
+            }
           }
         } catch {}
       }
@@ -573,6 +584,8 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const lastCameraObstacleUpdateRef = useRef<number>(0);
+  const cameraObstacleRef = useRef(cameraObstacle);
+  cameraObstacleRef.current = cameraObstacle;
 
   const updateCameraObstacle = useCallback((
     distanceCm: number,
@@ -1352,10 +1365,23 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const isLidarFresh = Date.now() - l.lastUpdated < 2500;
       const lidarDist = isLidarFresh && l.frontCm > 0 && l.frontCm < 490 ? l.frontCm : Infinity;
       const activeBlocked = isLidarFresh && l.isBlocked;
+
+      // YOLOv8 va Logitech 720p Kamera To'siqlari (Odam, Hayvon, Beton to'siq, Ariq)
+      const cam = cameraObstacleRef.current;
+      const isCamFresh = cam.active && (Date.now() - lastCameraObstacleUpdateRef.current < 3000);
+      const camDist = isCamFresh && cam.distanceCm > 0 ? cam.distanceCm : Infinity;
+      const camBlocked = isCamFresh && (cam.isBlocked || cam.distanceCm <= 120);
+
+      const effectiveDist = Math.min(lidarDist, camDist);
+      const isAnyBlocked = activeBlocked || camBlocked;
+      const finalDist = isAnyBlocked && effectiveDist > 50 ? 45 : effectiveDist;
+      const chosenLabel = camBlocked ? cam.label : (activeBlocked ? `LiDAR (${l.frontCm} sm)` : 'Ochiq');
+      const chosenEvasion = camBlocked && cam.evasionDirection !== 'CLEAR' ? cam.evasionDirection : l.evasion;
+
       return {
-        distanceCm: lidarDist,
-        label: activeBlocked ? `LiDAR (${l.frontCm} sm)` : isLidarFresh ? `LiDAR (${l.frontCm} sm)` : 'Ochiq',
-        evasion: l.evasion,
+        distanceCm: finalDist,
+        label: chosenLabel,
+        evasion: chosenEvasion,
         sonarFrontCm: Infinity,
         lidarFrontCm: lidarDist,
         lidarActive: lidarSerialService.isOpen()

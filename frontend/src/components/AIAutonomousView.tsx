@@ -174,10 +174,10 @@ export const AIAutonomousView: React.FC = () => {
             <div className="flex items-center justify-between pb-2 mb-3 border-b border-tactical-700/60 font-mono text-xs">
               <span className="font-bold text-white flex items-center space-x-2">
                 <Cpu className="w-4 h-4 text-police-cyan" />
-                <span>UIUC TFLITE DETEKSIYA MODELLARI</span>
+                <span>YOLOV8 TO'SIQLAR DETEKSIYASI (Logitech 720p)</span>
               </span>
               <span className="text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-700 font-bold">
-                {aiProcessingFps} FPS • RPi 5 On-Device
+                {aiProcessingFps} FPS • RPi 5 YOLOv8
               </span>
             </div>
 
@@ -185,7 +185,7 @@ export const AIAutonomousView: React.FC = () => {
               {/* Person & Signs Detection List */}
               <div className="space-y-2.5">
                 <div className="text-xs font-mono text-slate-300 font-bold uppercase tracking-wider mb-2">
-                  Aniqlangan Belgilar & Odamlar:
+                  To'siqlar: Odam, Hayvon, Beton to'siq, Ariq
                 </div>
                 {detectedObjects.map((obj) => (
                   <div
