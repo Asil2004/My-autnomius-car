@@ -62,7 +62,7 @@ const load = (): CamLinkSettings => {
 
   const s: CamLinkSettings = {
     role: raw.role === 'robot' ? 'robot' : 'operator',
-    key: raw.key || randomKey(),
+    key: raw.key || 'QALQON-2026',
     robotId: normalizeRobotId(raw.robotId || 'QALQON-01'),
     operatorName: raw.operatorName || '',
     turnUrl: raw.turnUrl || '',
