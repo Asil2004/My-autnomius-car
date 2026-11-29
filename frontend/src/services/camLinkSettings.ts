@@ -57,6 +57,13 @@ const load = (): CamLinkSettings => {
       raw.role = 'robot';
     } else if (qRole === 'operator' || hash === '#operator' || path.endsWith('/operator') || path.includes('/operator')) {
       raw.role = 'operator';
+    } else if (!raw.role) {
+      // Lokal Wi-Fi da (10.x, 192.168.x yoki cail.local): sensorli planshet bo'lsa avtomatik "robot", kompyuter bo'lsa "operator"
+      const isLocal = /^(10\.|192\.168\.|127\.|172\.|localhost|cail\.local)/.test(window.location.hostname);
+      const isTouch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || /android|ipad|tablet/i.test(navigator.userAgent);
+      if (isLocal && isTouch) {
+        raw.role = 'robot';
+      }
     }
   }
 

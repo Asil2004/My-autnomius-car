@@ -767,6 +767,24 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           status: 'ONLINE',
           error: undefined
         });
+
+        // Planshet va Pi 5 to'g'ridan-to'g'ri lokal aloqasi: GPS ni Pi 5 serveriga to'g'ridan-to'g'ri yozish
+        const localOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+        if (localOrigin && !localOrigin.endsWith('.github.io')) {
+          fetch(`${localOrigin}/api/gps`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              gps: {
+                lat: pos.coords.latitude,
+                lon: pos.coords.longitude,
+                speed: speedKmH,
+                heading: pos.coords.heading ?? 0,
+                accuracy: pos.coords.accuracy ?? 5.0
+              }
+            })
+          }).catch(() => {});
+        }
       },
       (err) => {
         let msg = "GPS ulanishida xatolik";
