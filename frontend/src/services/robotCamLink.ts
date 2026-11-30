@@ -16,6 +16,7 @@
 import { camChannel, camLinkSettings, type CamChannel } from './camLinkSettings';
 import { loadMqtt, MQTT_BROKER_URL } from './mqttLoader';
 import { navigationService, type NavState } from './navigationService';
+import { headingService } from './headingService';
 import { autopilotService, type AutopilotState, type AutopilotWaypoint } from './autopilotService';
 import { startPtzRelay } from './ptzRelay';
 
@@ -49,6 +50,8 @@ export interface RobotTelemetry {
     psrc: NavState['positionSource'];
     acc: number;
     gpsAgeS: number;
+    /** Burilish tezligi, °/s (musbat = o'ngga) */
+    hr?: number;
   };
   battery?: { v?: number; pct?: number };
   sonars?: { front: number | null; rear: number | null; left: number | null; right: number | null };
@@ -84,6 +87,8 @@ const VIDEO_MAX_BITRATE = 1_500_000;
 const PTZ_MAX_BITRATE = 1_200_000;
 const DC_SEND_MS = 100;
 const TEL_MQTT_MS = 1000;
+/** Joylashuv va yo'nalish (kichik xabar) operatorlarga shuncha tez-tez: xaritada robot belgisi silliq aylanadi */
+const NAV_MQTT_MS = 200;
 
 const rid = () => Math.random().toString(36).slice(2, 10);
 const ID_RE = /^[A-Z0-9-]{1,24}$/;
@@ -107,6 +112,8 @@ const navToWire = (s: NavState): RobotTelemetry['nav'] | undefined =>
         lon: +s.lon.toFixed(7),
         speed: s.speed,
         heading: Math.round(s.heading * 10) / 10,
+        // Burilish tezligi (°/s): operator xabarlar orasida yo'nalishni oldindan hisoblaydi (kechikish va sakrash bo'lmasin)
+        hr: Math.round((headingService.getState()?.rate ?? 0) * 10) / 10,
         hsrc: s.headingSource,
         psrc: s.positionSource,
         acc: s.accuracy,
@@ -270,6 +277,7 @@ class RobotCamBroadcaster {
       this.stopPtzRelay = startPtzRelay((t) => this.setPtzSource(t));
       this.timers.push(window.setInterval(() => this.sendDc(), DC_SEND_MS));
       this.timers.push(window.setInterval(() => this.publishTelemetry(), TEL_MQTT_MS));
+      this.timers.push(window.setInterval(() => this.publishNav(), NAV_MQTT_MS));
     } catch (e) {
       this.setStatus({ state: 'error', error: e instanceof Error ? e.message : String(e) });
     }
@@ -304,6 +312,13 @@ class RobotCamBroadcaster {
     const client = this.client;
     if (!ch || !client?.connected) return;
     void ch.seal(obj).then((text) => client.publish(topic, text, { qos: retain ? 1 : 0, retain }));
+  }
+
+  /** T/nav: faqat navigatsiya (5 Hz, saqlanmaydi). To'liq telemetriya 1 Hz da qoladi */
+  private publishNav() {
+    if (!this.T || !this.nav) return;
+    const nav = navToWire(this.nav);
+    if (nav) this.publish(`${this.T}/nav`, { t: Date.now(), nav });
   }
 
   private publishTelemetry() {
@@ -494,16 +509,23 @@ class FleetWatcher {
       this.client = client;
       client.on('connect', () => {
         client.subscribe([`${F}/r/+/status`, `${F}/r/+/tel`], { qos: 1 });
+        client.subscribe(`${F}/r/+/nav`, { qos: 0 });
         this.emit({ connected: true, error: undefined });
       });
       client.on('offline', () => this.emit({ connected: false }));
       client.on('error', (e: Error) => this.emit({ connected: false, error: e.message }));
       client.on('message', async (topic: string, payload: Uint8Array) => {
-        const m = new RegExp(`^${F}/r/([A-Z0-9-]{1,24})/(status|tel)$`).exec(topic);
+        const m = new RegExp(`^${F}/r/([A-Z0-9-]{1,24})/(status|tel|nav)$`).exec(topic);
         if (!m || !ID_RE.test(m[1])) return;
         const id = m[1];
         const text = new TextDecoder().decode(payload);
-        if (m[2] === 'status') {
+        if (m[2] === 'nav') {
+          // Tezkor navigatsiya: oxirgi to'liq telemetriyaga qo'shiladi (eskisi kelsa e'tiborsiz)
+          const msg = await channel.open<{ t: number; nav: RobotTelemetry['nav'] }>(text);
+          const r = this.robots.get(id);
+          if (!msg?.nav || !r?.tel || msg.t <= r.tel.t || Date.now() - msg.t > OFFLINE_AFTER_MS) return;
+          this.upsert(id, { tel: { ...r.tel, t: msg.t, nav: msg.nav }, lastSeen: msg.t });
+        } else if (m[2] === 'status') {
           if (text === 'offline') this.upsert(id, { online: false });
           else {
             const st = await channel.open<{ online: boolean; t: number }>(text);

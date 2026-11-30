@@ -153,6 +153,8 @@ export const GoogleMapsPatrolView: React.FC = () => {
     }
   }, [gps.isReal, gps.latitude, gps.longitude]);
 
+  /** Operator: kuzatilayotgan robotning oxirgi burilish tezligi (°/s) va qabul qilingan vaqt */
+  const remoteRateRef = useRef<{ rate: number; at: number; t: number }>({ rate: 0, at: 0, t: 0 });
   const setRobotVisual = useCallback((lat: number, lon: number, heading: number) => {
     if (robotMarkerRef.current) {
       robotMarkerRef.current.setLatLng([lat, lon]);
@@ -172,7 +174,13 @@ export const GoogleMapsPatrolView: React.FC = () => {
       last = now;
       // Operatorda yoki xarita simulyatsiya patrulida yo'nalish chiziq/telemetriyadan olinadi
       const gyro = (remoteHeadingRef.current || isPatrollingRef.current) ? null : headingService.getState();
-      const target = gyro ? gyro.heading : fallbackHeadingRef.current;
+      let target = gyro ? gyro.heading : fallbackHeadingRef.current;
+      // Operator: robotdan yo'nalish 5 marta/s keladi. Oraliqda robotning burilish tezligi bo'yicha oldindan
+      // hisoblanadi (0.4 s gacha): belgi sakramasdan, kechikmasdan robot bilan birga aylanadi
+      if (!gyro && remoteHeadingRef.current && remoteRateRef.current.at) {
+        const ahead = Math.min(0.4, Math.max(0, (now - remoteRateRef.current.at) / 1000));
+        target += remoteRateRef.current.rate * ahead;
+      }
       const shown = smooth.step(target, dt);
 
       const svgElem = document.getElementById('react-robot-marker-svg');
@@ -556,6 +564,9 @@ export const GoogleMapsPatrolView: React.FC = () => {
       const n = r.tel?.nav;
       if (!n) continue;
       if (r.id === watchedRobot) {
+        if (r.tel!.t !== remoteRateRef.current.t) {
+          remoteRateRef.current = { rate: r.online && isFinite(n.hr ?? NaN) ? n.hr! : 0, at: performance.now(), t: r.tel!.t };
+        }
         applyNav({
           lat: n.lat,
           lon: n.lon,
