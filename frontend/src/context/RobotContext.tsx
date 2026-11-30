@@ -895,12 +895,8 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
         }
         if (data.gyro && typeof data.gyro.heading === 'number') {
-          headingService.ingestTelemetry({
-            yaw: data.gyro.heading,
-            pitch: data.gyro.pitch,
-            roll: data.gyro.roll,
-            rate: data.gyro.rate
-          });
+          // Robot planshetida allaqachon kalibrlangan yo'nalish: shu holicha (o'z kompasi bor qurilmada e'tiborsiz)
+          headingService.pushRemoteHeading(data.gyro.heading);
         }
       }
     });

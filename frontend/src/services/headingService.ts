@@ -48,9 +48,35 @@ const PITCH_INV_KEY = 'qalqon.gyroPitchInv.v1';
 const ROLL_INV_KEY = 'qalqon.gyroRollInv.v1';
 const PITCH_OFF_KEY = 'qalqon.gyroPitchOff.v1';
 const ROLL_OFF_KEY = 'qalqon.gyroRollOff.v1';
-const FRESH_MS: Record<Exclude<HeadingSource, 'none'>, number> = { imu: 2000, device: 1500, gps: 5000 };
-// Filtr vaqt doimiysi: kichik = tezroq javob, katta = silliqroq (IMU tezroq, kompas shovqinliroq)
-const TAU_MS: Record<Exclude<HeadingSource, 'none'>, number> = { imu: 80, device: 180, gps: 600 };
+// Planshet kompasi (Chrome) hodisani FAQAT qiymat o'zgarganda yuboradi: robot turganda 20 s da bitta hodisa bo'lishi mumkin.
+// Avval 1.5 s dan keyin kompas "eskirgan" deb, yo'nalish boshqa manbaga (aks-sado / GPS) sakrab ketardi
+const FRESH_MS: Record<Exclude<HeadingSource, 'none'>, number> = { imu: 2000, device: 60_000, gps: 5000 };
+// Filtr vaqt doimiysi: kichik = tezroq javob, katta = silliqroq. Planshet kompasi ±2-3° titraydi: 350 ms silliqlaydi
+const TAU_MS: Record<Exclude<HeadingSource, 'none'>, number> = { imu: 80, device: 350, gps: 600 };
+/** Bir martalik o'tish: eski (MPU-6050 va xato formula uchun saqlangan) invert/montaj/ofset sozlamalari tozalanadi */
+const MIGRATION_KEY = 'qalqon.headingFix.v2';
+
+/**
+ * Planshet yo'nalishi (shimoldan soat yo'nalishida) aylanish matritsasidan (W3C: alpha Z, beta X', gamma Y'').
+ * Planshet robot "yuzida" TIK turadi: ekran normali (ekrandan tashqariga) = robotning oldi. Tik qurilmada alpha
+ * burchagining o'zi beqaror (gimbal lock, 180° gacha sakraydi) va ekran burilsa 90° ga siljiydi; ekran normali esa
+ * barqaror va ekran yo'nalishiga (portret/landshaft) bog'liq emas. Qurilma yotiq bo'lsa yuqori qirra ishlatiladi.
+ */
+function deviceHeading(alpha: number, beta: number, gamma: number, upright: boolean): { heading: number; horiz: number } {
+  const r = Math.PI / 180;
+  const cA = Math.cos(alpha * r), sA = Math.sin(alpha * r);
+  const cB = Math.cos(beta * r), sB = Math.sin(beta * r);
+  const cG = Math.cos(gamma * r), sG = Math.sin(gamma * r);
+  // Ekran normali (qurilma Z o'qi) Yer koordinatalarida: x = sharq, y = shimol
+  const zx = cG * sA * sB + cA * sG;
+  const zy = sA * sG - cA * cG * sB;
+  const horiz = Math.hypot(zx, zy);
+  if (upright) return { heading: norm((Math.atan2(zx, zy) * 180) / Math.PI), horiz };
+  // Yuqori qirra (qurilma Y o'qi)
+  const yx = -cB * sA;
+  const yy = cA * cB;
+  return { heading: norm((Math.atan2(yx, yy) * 180) / Math.PI), horiz };
+}
 
 const norm = (d: number) => ((d % 360) + 360) % 360;
 /** a dan b ga eng qisqa yo'l (-180..180) */
@@ -63,9 +89,11 @@ interface Channel {
   init: boolean;
   last: number;
   rate: number;
+  /** Oxirgi xom o'lchov (filtr shunga qarab yaqinlashadi) */
+  raw: number;
 }
 
-const newChannel = (): Channel => ({ sin: 0, cos: 1, t: 0, init: false, last: 0, rate: 0 });
+const newChannel = (): Channel => ({ sin: 0, cos: 1, t: 0, init: false, last: 0, rate: 0, raw: 0 });
 
 class HeadingService {
   private ch: Record<Exclude<HeadingSource, 'none'>, Channel> = { imu: newChannel(), device: newChannel(), gps: newChannel() };
@@ -108,7 +136,7 @@ class HeadingService {
       if (savedInverted !== null) {
         this.inverted = savedInverted === 'true';
       } else {
-        // Planshetning o'z giroskop va apparat kompasi standart holatda to'g'ri (soat yo'nalishida)
+        // Planshetning o'z kompasi standart holatda to'g'ri (soat yo'nalishida): teskarilash kerak emas
         this.inverted = false;
       }
     } catch {
@@ -149,8 +177,66 @@ class HeadingService {
       }
     } catch {}
 
+    // Bir martalik: eski sozlamalar xato formula (tik planshetda alpha) va olib tashlangan MPU-6050 uchun saqlangan edi.
+    // Yangi hisoblashda planshet kompasi to'g'ridan-to'g'ri haqiqiy azimutni beradi: ofset 0, invert/montaj yo'q
+    try {
+      if (!localStorage.getItem(MIGRATION_KEY)) {
+        this.calibrationOffset = 0;
+        this.inverted = false;
+        this.mountingAngle = 0;
+        localStorage.setItem(OFFSET_KEY, '0');
+        localStorage.setItem(INVERT_KEY, 'false');
+        localStorage.setItem(MOUNT_KEY, '0');
+        localStorage.setItem(MIGRATION_KEY, '1');
+      }
+    } catch {
+      /* saqlanmasa ham ishlaydi */
+    }
+
     // Planshet saytni ochishi bilanoq giroskop va kompas tinglovchisini avtomatik ishga tushirish
     this.syncDeviceListener();
+  }
+
+  /**
+   * Manbaning kalibrlanmagan qiymatidan foydalanuvchiga ko'rinadigan burchak.
+   *  - imu (robotdagi alohida datchik): montaj burchagi va invert qo'llanadi;
+   *  - device (planshet kompasi) va gps: allaqachon haqiqiy azimut, invert/montaj QO'LLANMAYDI (avval GPS kursi ham
+   *    teskari aylantirilardi);
+   *  - masofadan kelgan (boshqa qurilmada kalibrlangan) yo'nalish shu holicha.
+   */
+  private effectiveRaw(src: Exclude<HeadingSource, 'none'>, raw: number): number {
+    if (src === 'imu' && !this.imuIsRemote) {
+      const mounted = norm(raw + this.mountingAngle);
+      return this.inverted ? norm(360 - mounted) : mounted;
+    }
+    return norm(raw);
+  }
+
+  /** Ofset faqat shu qurilma sensoriga (device / imu) qo'llanadi */
+  private applyOffset(src: Exclude<HeadingSource, 'none'>, v: number): number {
+    if (src === 'gps' || (src === 'imu' && this.imuIsRemote)) return v;
+    return norm(v - this.calibrationOffset);
+  }
+
+  /** imu kanalidagi qiymat boshqa qurilmadan (robot planshetidan) kelgan, allaqachon kalibrlangan yo'nalishmi */
+  private imuIsRemote = false;
+
+  /** Shu qurilmada haqiqiy kompas bor (mutlaq yo'nalish hodisasi kelgan): bunday qurilma aks-sadoni hech qachon olmaydi */
+  private hasDeviceSensor = false;
+
+  private deviceFresh() {
+    return this.hasDeviceSensor || (this.ch.device.init && performance.now() - this.ch.device.t < FRESH_MS.device);
+  }
+
+  /**
+   * Boshqa qurilmadan (robot planshetidan relay / Pi orqali) kelgan yo'nalish: shu holicha ko'rsatiladi.
+   * Shu qurilmaning o'z kompasi ishlayotgan bo'lsa E'TIBORSIZ: aks holda planshet o'z yo'nalishining aks-sadosini
+   * qabul qilib, ofset va invertni ikkinchi marta qo'llardi (yo'nalish 90° / 180° ga sakrab, titrardi).
+   */
+  pushRemoteHeading(deg: number) {
+    if (!isFinite(deg) || this.deviceFresh()) return;
+    this.imuIsRemote = true;
+    this.push('imu', deg);
   }
 
   getMode() {
@@ -289,9 +375,7 @@ class HeadingService {
    */
   zeroCurrentHeading(): number {
     const src = this.pick();
-    const raw = src !== 'none' ? this.ch[src].last : 0;
-    const mountedRaw = norm(raw + this.mountingAngle);
-    const effective = this.inverted ? norm(360 - mountedRaw) : mountedRaw;
+    const effective = src !== 'none' ? this.effectiveRaw(src, this.ch[src].last) : 0;
     this.setOffset(effective);
     return this.calibrationOffset;
   }
@@ -301,9 +385,7 @@ class HeadingService {
    */
   calibrateTo(targetDeg: number): number {
     const src = this.pick();
-    const raw = src !== 'none' ? this.ch[src].last : 0;
-    const mountedRaw = norm(raw + this.mountingAngle);
-    const effective = this.inverted ? norm(360 - mountedRaw) : mountedRaw;
+    const effective = src !== 'none' ? this.effectiveRaw(src, this.ch[src].last) : 0;
     const newOffset = norm(effective - targetDeg);
     this.setOffset(newOffset);
     return newOffset;
@@ -336,9 +418,7 @@ class HeadingService {
   } {
     const st = this.getState();
     const src = this.pick();
-    const raw = src !== 'none' ? this.ch[src].last : 0;
-    const mountedRaw = norm(raw + this.mountingAngle);
-    const effective = this.inverted ? norm(360 - mountedRaw) : mountedRaw;
+    const effective = src !== 'none' ? this.effectiveRaw(src, this.ch[src].last) : 0;
     const rawP = this.invertPitch ? -this.lastPitch : this.lastPitch;
     const effP = Math.round((rawP - this.pitchOffset) * 10) / 10;
     const rawR = this.invertRoll ? -this.lastRoll : this.lastRoll;
@@ -364,6 +444,7 @@ class HeadingService {
 
   /** Robot IMU / giroskop qiymati (gradus, shimoldan soat yo'nalishida) */
   pushImu(deg: number) {
+    this.imuIsRemote = false;
     this.push('imu', deg);
   }
 
@@ -381,7 +462,16 @@ class HeadingService {
   ingestTelemetry(d: unknown): boolean {
     if (!d || typeof d !== 'object') return false;
     const o = d as Record<string, unknown>;
-    const imu = (o.imu ?? o.gyro ?? o.orientation) as Record<string, unknown> | undefined;
+    // Shu qurilmaning o'z kompasi ishlayapti: tashqi telemetriya (Pi / ESP32 / relay) yo'nalishni buzmasin.
+    // Ayniqsa Pi telemetriyasidagi "gyro" - bu planshetning o'zi yuborgan yo'nalish (aks-sado)
+    if (this.deviceFresh()) return false;
+    // Pi / relay telemetriyasidagi "gyro" planshet yuborgan (allaqachon kalibrlangan) yo'nalish
+    const echo = o.gyro as Record<string, unknown> | undefined;
+    if (echo && typeof echo.heading === 'number' && !o.imu) {
+      this.pushRemoteHeading(echo.heading);
+      return true;
+    }
+    const imu = (o.imu ?? o.orientation) as Record<string, unknown> | undefined;
 
     // Pitch, Roll va aylanish tezligi (rate) ni qabul qilish
     const pRaw = imu?.pitch ?? o.pitch;
@@ -426,6 +516,7 @@ class HeadingService {
     const c = this.ch[src];
     const now = performance.now();
     const rad = (norm(deg) * Math.PI) / 180;
+    c.raw = norm(deg);
     if (!c.init || now - c.t > 3000) {
       c.sin = Math.sin(rad);
       c.cos = Math.cos(rad);
@@ -433,7 +524,9 @@ class HeadingService {
       c.rate = 0;
       c.last = norm(deg);
     } else {
-      // Aylanma EMA: sin/cos alohida silliqlanadi, 0/360 chegarasida sakrash bo'lmaydi
+      // Aylanma EMA: sin/cos alohida silliqlanadi, 0/360 chegarasida sakrash bo'lmaydi.
+      // Avval oldingi o'lchovgacha vaqt bo'yicha yetkazamiz (hodisalar siyrak kelganda filtr orqada qolib ketmasin)
+      this.settle(c, src, now);
       const dt = Math.max(1, now - c.t);
       const a = 1 - Math.exp(-dt / TAU_MS[src]);
       c.sin += (Math.sin(rad) - c.sin) * a;
@@ -444,14 +537,41 @@ class HeadingService {
       c.last = filtered;
     }
     c.t = now;
+    this.settledAt[src] = now;
     this.emit();
+    // Hodisa boshqa kelmasa ham filtr oxirgi o'lchovga yetib borishi va ekran yangilanishi uchun
+    if (this.settleTimer) window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = null;
+      this.emit();
+    }, TAU_MS[src] * 4);
+  }
+
+  private settleTimer: number | null = null;
+  private settledAt: Record<Exclude<HeadingSource, 'none'>, number> = { imu: 0, device: 0, gps: 0 };
+
+  /** Filtrni oxirgi xom o'lchovga, o'tgan vaqtga mos ravishda yaqinlashtirish (hodisa kelmay turganda ham) */
+  private settle(c: Channel, src: Exclude<HeadingSource, 'none'>, now: number) {
+    const from = this.settledAt[src] || c.t;
+    const dt = now - from;
+    if (dt <= 0) return;
+    const a = 1 - Math.exp(-dt / TAU_MS[src]);
+    const rad = (c.raw * Math.PI) / 180;
+    c.sin += (Math.sin(rad) - c.sin) * a;
+    c.cos += (Math.cos(rad) - c.cos) * a;
+    c.last = norm((Math.atan2(c.sin, c.cos) * 180) / Math.PI);
+    this.settledAt[src] = now;
   }
 
   private pick(): HeadingSource {
     const now = performance.now();
-    const fresh = (s: Exclude<HeadingSource, 'none'>) => this.ch[s].init && now - this.ch[s].t < FRESH_MS[s];
+    // Planshet kompasi bor qurilmada oxirgi qiymat muddatsiz amal qiladi: Chrome hodisani faqat o'zgarishda yuboradi,
+    // robot qimirlamay tursa daqiqalab hodisa kelmasligi mumkin (sinovda 40 s da 0 ta)
+    const fresh = (s: Exclude<HeadingSource, 'none'>) =>
+      this.ch[s].init && ((s === 'device' && this.hasDeviceSensor) || now - this.ch[s].t < FRESH_MS[s]);
     if (this.mode === 'off') return 'none';
     if (this.mode !== 'auto') return fresh(this.mode) ? this.mode : 'none';
+    // Planshetning o'z kompasi birinchi (robotda alohida IMU yo'q); keyin tashqi IMU / masofadagi yo'nalish; keyin GPS
     if (fresh('device')) return 'device';
     if (fresh('imu')) return 'imu';
     if (fresh('gps')) return 'gps';
@@ -462,10 +582,10 @@ class HeadingService {
     const src = this.pick();
     if (src === 'none') return null;
     const c = this.ch[src];
-    const mountedRaw = norm(c.last + this.mountingAngle);
-    const effectiveRaw = this.inverted ? norm(360 - mountedRaw) : mountedRaw;
-    const calibrated = norm(effectiveRaw - this.calibrationOffset);
-    const effectiveRate = this.inverted ? -c.rate : c.rate;
+    this.settle(c, src, performance.now());
+    const effectiveRaw = this.effectiveRaw(src, c.last);
+    const calibrated = this.applyOffset(src, effectiveRaw);
+    const effectiveRate = src === 'imu' && !this.imuIsRemote && this.inverted ? -c.rate : c.rate;
 
     const rawP = this.invertPitch ? -this.lastPitch : this.lastPitch;
     const effP = Math.round((rawP - this.pitchOffset) * 10) / 10;
@@ -512,22 +632,33 @@ class HeadingService {
     const want = typeof window !== 'undefined' && (this.mode === 'auto' || this.mode === 'device');
     if (want === this.deviceListening || typeof window === 'undefined') return;
     if (want) {
+      let sawAbsolute = false;
+      let upright = true;
       this.deviceHandler = (e: DeviceOrientationEvent) => {
         const ios = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
-        let heading: number | null = null;
-        if (typeof ios === 'number' && isFinite(ios)) {
-          heading = ios; // iOS: allaqachon shimoldan soat yo'nalishida
-        } else if (e.alpha !== null && (e.absolute || e.type === 'deviceorientationabsolute')) {
-          // alpha: soat yo'nalishiga TESKARI. Ekran burilgan bo'lsa (planshet yotiq) burchak qo'shiladi
-          const screenAngle = (screen.orientation?.angle ?? 0) as number;
-          heading = norm(360 - e.alpha + screenAngle);
-        } else if (e.alpha !== null) {
-          const screenAngle = (screen.orientation?.angle ?? 0) as number;
-          heading = norm(360 - e.alpha + screenAngle);
+        const isAbsolute = e.type === 'deviceorientationabsolute' || e.absolute === true;
+        if (isAbsolute && e.alpha !== null) {
+          sawAbsolute = true;
+          this.hasDeviceSensor = true;
         }
+        // Android Chrome ikkala hodisani ham yuboradi: "deviceorientation" ning alpha si NISBIY (nol nuqtasi tasodifiy).
+        // Avval ikkalasi bitta filtrga aralashib, yo'nalish ikki qiymat orasida sakrardi. Mutlaq hodisa bor bo'lsa
+        // nisbiylari e'tiborsiz qoldiriladi
+        if (!isAbsolute && sawAbsolute && typeof ios !== 'number') return;
 
         if (typeof e.beta === 'number' && isFinite(e.beta)) this.lastPitch = Math.round(e.beta * 10) / 10;
         if (typeof e.gamma === 'number' && isFinite(e.gamma)) this.lastRoll = Math.round(e.gamma * 10) / 10;
+
+        let heading: number | null = null;
+        if (typeof ios === 'number' && isFinite(ios)) {
+          heading = ios; // iOS: allaqachon shimoldan soat yo'nalishida
+        } else if (e.alpha !== null && e.beta !== null && e.gamma !== null) {
+          // Tik / yotiq holat gisterezis bilan (chegarada ikki formula orasida sakramasin)
+          const probe = deviceHeading(e.alpha, e.beta, e.gamma, true);
+          if (upright && probe.horiz < 0.4) upright = false;
+          else if (!upright && probe.horiz > 0.6) upright = true;
+          heading = upright ? probe.heading : deviceHeading(e.alpha, e.beta, e.gamma, false).heading;
+        }
         if (heading !== null) this.push('device', heading);
       };
 
