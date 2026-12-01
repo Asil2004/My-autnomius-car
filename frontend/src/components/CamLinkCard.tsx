@@ -77,13 +77,12 @@ export const CamLinkCard: React.FC = () => {
         )}
       </div>
       <p className="text-xs text-slate-400">
-        Har bir robot planshet o'z kamerasini ochadi va tasvir, joylashuv, tezlik, yo'nalish (giroskop), batareya va sonar
-        ma'lumotlarini uzatadi. Dispetcher kompyuterlari o'z kamerasini ishlatmaydi: barcha robotlar ro'yxatini ko'radi va
-        tanlangan robotni kuzatadi. Bitta robotni bir vaqtda 6 tagacha operator kuzata oladi.
+        Robot va operator qurilmalari o'rtasida GPS joylashuv va telemetriyani MQTT orqali shifrlangan holda almashish
+        sozlamalari.
       </p>
 
       <div className="flex gap-3 flex-wrap">
-        {roleBtn('robot', 'Robot planshet', 'Bu qurilma kamerani ochadi va tasvir + telemetriyani uzatadi')}
+        {roleBtn('robot', 'Robot planshet', 'Bu qurilma GPS va telemetriyani uzatadi')}
         {roleBtn('operator', 'Operator (dispetcher)', "Bu qurilma robotlarni kuzatadi")}
       </div>
 

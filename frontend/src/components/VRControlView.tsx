@@ -185,6 +185,8 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     esp32Status,
     hornActive,
     toggleHorn,
+    sirenActive,
+    toggleSiren,
     lightActive,
     toggleLight,
   } = useRobot();
@@ -798,10 +800,10 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
         }
         prevBtnY = btnY;
 
-        if (leftTrig !== prevLeftTrig) {
-          prevLeftTrig = leftTrig;
-          toggleHorn();
+        if (leftTrig && !prevLeftTrig) {
+          toggleSiren();
         }
+        prevLeftTrig = leftTrig;
 
         // Favqulodda E-STOP (O'ng Trigger)
         if (eStopPressed) {
@@ -1291,7 +1293,16 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={toggleSiren}
+                className={`py-1.5 rounded font-mono text-xs font-bold flex items-center justify-center gap-1 border ${
+                  sirenActive ? 'bg-rose-600/50 border-rose-400 text-rose-100 animate-pulse' : 'bg-slate-900 border-slate-700 text-slate-300'
+                }`}
+              >
+                <Volume2 className="w-3.5 h-3.5" /> Sirena
+              </button>
               <button
                 type="button"
                 onClick={toggleHorn}

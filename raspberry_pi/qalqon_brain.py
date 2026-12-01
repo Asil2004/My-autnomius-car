@@ -52,6 +52,10 @@ if CURRENT_DIR not in sys.path:
 from arduino_bridge import ArduinoBridge
 from watchdog_daemon import QalqonWatchdogDaemon
 from remote_control import RemoteControl
+try:
+    from audio_player import pi_audio
+except Exception:
+    pi_audio = None
 
 START_TIME = time.time()
 PTZ_SERVER_URL = os.environ.get("PTZ_SERVER_URL", "http://127.0.0.1:8090").rstrip("/")
@@ -186,8 +190,39 @@ apply_pi_config(pi_config)
 patrol_mode = "MANUAL"
 strobe_active = False
 siren_active = False
+siren_tone: Optional[str] = None
 latest_tablet_gps: Dict[str, Any] = {}
 latest_tablet_nav: Dict[str, Any] = {}
+
+
+def apply_siren(state: Optional[bool], tone: Optional[str]) -> None:
+    global siren_active, siren_tone
+    t_clean = str(tone).strip().upper() if tone is not None else None
+    if t_clean in ("A", "B", "C", "D") and state is not False:
+        siren_active = True
+        siren_tone = t_clean
+        if pi_audio:
+            pi_audio.start_siren(t_clean)
+    elif state is True:
+        siren_active = True
+        siren_tone = siren_tone or "A"
+        if pi_audio:
+            pi_audio.start_siren(siren_tone)
+    elif state is False or (t_clean is not None and t_clean in ("", "OFF", "NONE", "NULL")):
+        siren_active = False
+        siren_tone = None
+        if pi_audio:
+            pi_audio.stop_siren()
+    else:
+        siren_active = not siren_active
+        if siren_active:
+            siren_tone = "A"
+            if pi_audio:
+                pi_audio.start_siren("A")
+        else:
+            siren_tone = None
+            if pi_audio:
+                pi_audio.stop_siren()
 
 
 def get_all_local_ips():
@@ -272,6 +307,10 @@ def start_mqtt_bridge():
                 elif payload.startswith("STROBE_"):
                     strobe_active = payload == "STROBE_ON"
                     arduino.send_command(payload)
+                elif payload in ("SIREN_A", "SIREN_B", "SIREN_C", "SIREN_D"):
+                    apply_siren(True, payload[-1])
+                elif payload == "SIREN_OFF":
+                    apply_siren(False, None)
                 elif payload.startswith("J:"):
                     parts = payload[2:].split(",")
                     if len(parts) == 2:
@@ -368,6 +407,8 @@ def build_telemetry() -> Dict[str, Any]:
         "mode": patrol_mode,
         "strobe": strobe_active,
         "siren": siren_active,
+        "siren_tone": siren_tone,
+        "audio": pi_audio.get_status() if pi_audio else {"available": False},
         "gps": latest_tablet_gps,
         "nav": latest_tablet_nav,
         "cpu_temp_c": wd.get("cpu_temp_c"),
@@ -553,20 +594,37 @@ async def toggle_strobe(request: Request, on: Optional[int] = None, state: Optio
 
 
 @app.api_route("/siren", methods=["GET", "POST"])
-async def toggle_siren(request: Request, state: Optional[str] = None):
-    global siren_active
-    target = None
+async def toggle_siren(request: Request, state: Optional[str] = None, tone: Optional[str] = None):
+    target: Optional[bool] = None
+    tone_arg: Optional[str] = tone
     if state is not None:
         target = state.lower() in ("1", "true", "on")
-    elif request.method == "POST":
+    if request.method == "POST":
         try:
             body = await request.json()
-            if "state" in body:
-                target = bool(body["state"])
+            if isinstance(body, dict):
+                if "state" in body and body["state"] is not None:
+                    target = bool(body["state"])
+                if "tone" in body:
+                    tone_arg = body["tone"]
         except Exception:
             pass
-    siren_active = (not siren_active) if target is None else target
-    return {"ok": True, "siren": siren_active}
+    apply_siren(target, tone_arg)
+    return {"ok": True, "siren": siren_active, "tone": siren_tone}
+
+
+@app.post("/api/radio")
+async def api_radio_play(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "Noto'g'ri JSON"})
+    audio = str((body or {}).get("audio", ""))
+    mime = str((body or {}).get("mime", "audio/webm"))
+    if not audio or len(audio) > 500_000:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "Audio bo'sh yoki juda katta"})
+    ok = pi_audio.play_radio(audio, mime) if pi_audio else False
+    return {"ok": ok}
 
 
 @app.api_route("/api/patrol/mode", methods=["GET", "POST"])
@@ -654,7 +712,7 @@ async def websocket_telemetry(ws: WebSocket):
             await asyncio.sleep(0.1)
 
     async def receiver_loop():
-        global patrol_mode, strobe_active, siren_active, latest_tablet_gps, latest_tablet_nav
+        global patrol_mode, strobe_active, latest_tablet_gps, latest_tablet_nav
         while True:
             try:
                 data = await ws.receive_json()
@@ -673,7 +731,12 @@ async def websocket_telemetry(ws: WebSocket):
                     arduino.send_command("STROBE_ON" if strobe_active else "STROBE_OFF")
                 elif m_type == "siren":
                     val = data.get("state")
-                    siren_active = (not siren_active) if val is None else bool(val)
+                    apply_siren(bool(val) if val is not None else None, data.get("tone"))
+                elif m_type == "radio":
+                    audio_b64 = str(data.get("audio", ""))
+                    mime = str(data.get("mime", "audio/webm"))
+                    if pi_audio and audio_b64:
+                        pi_audio.play_radio(audio_b64, mime)
                 elif m_type in ("tablet_telemetry", "gps"):
                     if isinstance(data.get("gps"), dict):
                         latest_tablet_gps = data["gps"]

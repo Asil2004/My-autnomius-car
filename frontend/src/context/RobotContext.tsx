@@ -17,7 +17,6 @@ import { playRadio } from '../services/radioVoice';
 import { camLinkSettings } from '../services/camLinkSettings';
 import { fleetWatcher, selectedRobotStore } from '../services/robotCamLink';
 import { navigationService } from '../services/navigationService';
-import { autopilotService } from '../services/autopilotService';
 import { esp32Service } from '../services/esp32Service';
 import { gatewayWsService } from '../services/gatewayWsService';
 import mqtt from 'mqtt';
@@ -66,13 +65,14 @@ interface RobotContextType {
   ptz: PTZState;
   setPTZ: React.Dispatch<React.SetStateAction<PTZState>>;
 
-  // Police Strobe & Siren
+  // Police Strobe, Siren & Pi 5 Radio
   strobeActive: boolean;
   sirenActive: boolean;
   sirenTone: SirenTone | null;
   setSirenTone: (tone: SirenTone | null) => void;
   toggleStrobe: () => void;
   toggleSiren: () => void;
+  sendRadioAudio: (audio: string, mime: string, ms: number) => Promise<boolean>;
 
   // Modes
   patrolMode: PatrolMode;
@@ -355,6 +355,10 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
             if (typeof j?.siren === 'boolean') {
               setSirenActive(j.siren);
+              const tVal = j?.siren_tone;
+              const nextTone = j.siren && ['A', 'B', 'C', 'D'].includes(tVal) ? (tVal as SirenTone) : j.siren ? 'A' : null;
+              sirenToneRef.current = nextTone;
+              setSirenToneState(nextTone);
             }
             if (j?.remote && typeof j.remote === 'object') {
               setRemote(j.remote as RemoteStatus);
@@ -764,37 +768,67 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setSirenTone = useCallback(
     (tone: SirenTone | null) => {
       const next = tone && tone !== sirenToneRef.current ? tone : null;
-      if (camLinkSettings.get().role !== 'operator') {
-        applySiren(next);
-        return;
-      }
-      const robotId = watchedRobotId();
-      if (!robotId) {
-        addLog('SYSTEM', 'warn', "Sirena: onlayn robot yo'q (robot planshetida sayt ochiq bo'lishi kerak)");
-        return;
-      }
       sirenToneRef.current = next;
       setSirenToneState(next);
       setSirenActive(!!next);
       sirenCmdAtRef.current = Date.now();
-      gatewayWsService.sendWsJson({ type: 'siren', state: !!next, tone: next });
+
+      // 1. To'g'ridan-to'g'ri Pi 5 / VPS hub ga (planshet jarvis.nspi.uz da turganda ham 24/7 ishlaydi)
+      const wsSent = gatewayWsService.sendWsJson({ type: 'siren', state: !!next, tone: next });
       const gw = getGatewayBase();
       if (gw) {
-        fetch(`${gw}/siren?state=${next ? '1' : '0'}${next ? `&tone=${next}` : ''}`, { method: 'POST' }).catch(() => {});
+        fetch(`${gw}/siren`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: !!next, tone: next })
+        }).catch(() => {});
       }
-      void operatorCalls.sendCommand(robotId, { type: 'siren', tone: next }).then((ok) => {
-        addLog(
-          'SYSTEM',
-          ok ? 'warn' : 'error',
-          ok
-            ? `Sirena ${robotId} robotida: ${next ? `${next} — ${SIREN_TONE_NAMES[next]}` : "o'chirildi"}`
-            : "Sirena buyrug'i yuborilmadi (aloqa yo'q)"
-        );
-      });
+
+      // 2. Zaxira: MQTT orqali ham yuborish (esp32 / planshet)
+      const robotId = watchedRobotId();
+      if (robotId) {
+        void operatorCalls.sendCommand(robotId, { type: 'siren', tone: next });
+      } else if (!gw && !wsSent) {
+        // Gateway ham, fleet ham bo'lmasa lokal brauzerda chalish
+        applySiren(next);
+        return;
+      }
+
+      addLog(
+        'SYSTEM',
+        next ? 'warn' : 'info',
+        next ? `Sirena (Pi 5): ${next} — ${SIREN_TONE_NAMES[next]}` : "Sirena (Pi 5): o'chirildi"
+      );
     },
     [addLog, applySiren, getGatewayBase]
   );
   const toggleSiren = () => setSirenTone(sirenToneRef.current ? null : 'A');
+
+  const sendRadioAudio = useCallback(
+    async (audio: string, mime: string, ms: number): Promise<boolean> => {
+      let delivered = gatewayWsService.sendWsJson({ type: 'radio', audio, mime, ms });
+      const gw = getGatewayBase();
+      if (gw) {
+        try {
+          const resp = await fetch(`${gw}/api/radio`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audio, mime, ms })
+          });
+          if (resp.ok) delivered = true;
+        } catch {
+          /* ignore */
+        }
+      }
+      const robotId = watchedRobotId();
+      if (robotId) {
+        const mqttOk = await operatorCalls.sendCommand(robotId, { type: 'radio', audio, mime, ms });
+        if (mqttOk) delivered = true;
+      }
+      return delivered;
+    },
+    [getGatewayBase]
+  );
 
   useEffect(() => {
     robotCall.setCommandHandler((c) => {
@@ -867,9 +901,6 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const sendMecanumCommand = useCallback(
     (cmd: MecanumCommand) => {
-      if (!autopilotService.isSending() && autopilotService.getState().active) {
-        autopilotService.stop("Qo'lda boshqaruv: avtopilot o'chirildi");
-      }
       if (cmd !== 'S' && patrolModeRef.current !== 'MANUAL') {
         setPatrolMode('MANUAL');
       }
@@ -992,18 +1023,6 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [addLog, getGatewayBase]
   );
 
-  // GPS avtopilot (5.2): ESP32 drayveri
-  const sendCmdRef = useRef(sendMecanumCommand);
-  sendCmdRef.current = sendMecanumCommand;
-  useEffect(() => {
-    autopilotService.setDriver((cmd) => sendCmdRef.current(cmd));
-    autopilotService.setObstacleProvider(null);
-    return () => {
-      autopilotService.stop();
-      autopilotService.setDriver(null);
-    };
-  }, []);
-
   return (
     <RobotContext.Provider
       value={{
@@ -1031,6 +1050,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSirenTone,
         toggleStrobe,
         toggleSiren,
+        sendRadioAudio,
         patrolMode,
         setPatrolMode,
         system,

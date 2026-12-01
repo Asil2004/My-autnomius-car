@@ -16,7 +16,7 @@ echo -e "${BLUE}================================================================
 
 echo -e "${YELLOW}[1/5] Tizim paketlari o'rnatilmoqda...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y git curl wget python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt 2>/dev/null || true
+sudo apt-get install -y git curl wget python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt ffmpeg pulseaudio-utils alsa-utils 2>/dev/null || true
 
 echo -e "${YELLOW}[2/5] Qalqon loyihasi yuklanmoqda (GitHub)...${NC}"
 cd "$HOME"

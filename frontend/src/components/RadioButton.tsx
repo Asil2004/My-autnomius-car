@@ -1,16 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Radio } from 'lucide-react';
 import { RadioRecorder, MAX_RADIO_MS } from '../services/radioVoice';
-import { operatorCalls } from '../services/voiceCall';
 import { tacticalAudio } from '../services/audioService';
-import { useRobot, watchedRobotId } from '../context/RobotContext';
+import { useRobot } from '../context/RobotContext';
 
 /**
- * RATSIYA (operator): tugmani bosib turib gapiring, qo'yib yuborganda ovoz tanlangan robotga ketadi va robot
- * dinamigida ratsiya ovozida 100% balandlikda eshitiladi. Bir marta bosish ham ishlaydi: bosish -> gapirish -> yana bosish.
+ * RATSIYA (operator): tugmani bosib turib gapiring, qo'yib yuborganda ovoz Pi 5 kalonkasida (Bluetooth) ratsiya ovozida chiqadi.
  */
 export const RadioButton: React.FC = () => {
-  const { addLog } = useRobot();
+  const { addLog, sendRadioAudio } = useRobot();
   const recRef = useRef<RadioRecorder | null>(null);
   const [state, setState] = useState<'idle' | 'rec' | 'sending'>('idle');
   const [secs, setSecs] = useState(0);
@@ -29,21 +27,15 @@ export const RadioButton: React.FC = () => {
     recRef.current = null;
     setState('sending');
     const clip = await rec.stop().catch(() => null);
-    const robotId = watchedRobotId();
     if (!clip) {
       setState('idle');
       return;
     }
-    if (!robotId) {
-      addLog('SYSTEM', 'warn', "Ratsiya: onlayn robot yo'q");
-      setState('idle');
-      return;
-    }
-    const ok = await operatorCalls.sendCommand(robotId, { type: 'radio', ...clip });
+    const ok = await sendRadioAudio(clip.audio, clip.mime, clip.ms);
     tacticalAudio.playClick();
-    addLog('SYSTEM', ok ? 'success' : 'error', ok ? `Ratsiya ${robotId} robotiga yuborildi (${(clip.ms / 1000).toFixed(1)} s)` : "Ratsiya yuborilmadi (aloqa yo'q)");
+    addLog('SYSTEM', ok ? 'success' : 'error', ok ? `Ratsiya Pi 5 ga yuborildi (${(clip.ms / 1000).toFixed(1)} s)` : "Ratsiya yuborilmadi (aloqa yo'q)");
     setState('idle');
-  }, [addLog]);
+  }, [addLog, sendRadioAudio]);
 
   const begin = useCallback(async () => {
     if (recRef.current || state === 'sending') return;

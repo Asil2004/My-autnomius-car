@@ -170,9 +170,21 @@ async def handle_vps_command(http: httpx.AsyncClient, msg: dict):
             params = {"on": int(bool(on_val))} if on_val is not None else {}
             await http.get(f"{LOCAL_HUB_URL}/strobe", params=params, timeout=1.5)
         elif mtype == "siren":
-            state_val = msg.get("state")
-            params = {"state": "1" if state_val else "0"} if state_val is not None else {}
-            await http.get(f"{LOCAL_HUB_URL}/siren", params=params, timeout=1.5)
+            await http.post(
+                f"{LOCAL_HUB_URL}/siren",
+                json={"state": msg.get("state"), "tone": msg.get("tone")},
+                timeout=1.5,
+            )
+        elif mtype == "radio":
+            await http.post(
+                f"{LOCAL_HUB_URL}/api/radio",
+                json={
+                    "audio": str(msg.get("audio", "")),
+                    "mime": str(msg.get("mime", "audio/webm")),
+                    "ms": int(msg.get("ms", 0)),
+                },
+                timeout=4.0,
+            )
         elif mtype in ("tablet_telemetry", "gps"):
             await http.post(f"{LOCAL_HUB_URL}/api/gps", json=msg, timeout=1.5)
         elif mtype == "save_pi_config" and isinstance(msg.get("config"), dict):
@@ -279,6 +291,7 @@ async def run_uplink_session(ws_url: str):
                         "mode": brain_status.get("mode", "MANUAL"),
                         "strobe": bool(brain_status.get("strobe", False)),
                         "siren": bool(brain_status.get("siren", False)),
+                        "siren_tone": brain_status.get("siren_tone"),
                         "pi_config": cached_cfg,
                     }
                     await safe_send(ws, json.dumps(payload, separators=(",", ":")))

@@ -16,6 +16,7 @@ echo "Loyiha manzili: $REPO_DIR"
 echo "[1/4] Tizim paketlari va kutubxonalar o'rnatilmoqda..."
 apt-get update
 apt-get install -y python3 python3-pip python3-venv git v4l-utils libgl1-mesa-glx libglib2.0-0 dnsmasq
+apt-get install -y ffmpeg pulseaudio-utils alsa-utils || true
 
 usermod -aG dialout,video "$ACTUAL_USER" || true
 

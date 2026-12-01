@@ -1,5 +1,4 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { autopilotService } from './services/autopilotService';
 import { RobotProvider, useRobot } from './context/RobotContext';
 import { Navbar } from './components/Navbar';
 import { TabNavigation } from './components/TabNavigation';
@@ -28,7 +27,6 @@ if (import.meta.env.DEV) {
     robotCamBroadcaster,
     fleetWatcher,
     navigationService,
-    autopilotService,
     robotCall,
     operatorCalls
   };

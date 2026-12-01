@@ -74,6 +74,7 @@ class RobotSlot:
         self.patrol_mode = "MANUAL"
         self.strobe = False
         self.siren = False
+        self.siren_tone: Optional[str] = None
         self.gps: Dict[str, Any] = {}
         self.nav: Dict[str, Any] = {}
         self._send_lock = asyncio.Lock()
@@ -253,6 +254,8 @@ async def robot_uplink_ws(websocket: WebSocket):
                             slot.strobe = bool(data["strobe"])
                         if "siren" in data:
                             slot.siren = bool(data["siren"])
+                        if "siren_tone" in data:
+                            slot.siren_tone = data["siren_tone"]
                     elif mtype == "presets" and isinstance(data.get("presets"), list):
                         slot.ptz_presets = data["presets"]
                     elif mtype == "ping":
@@ -289,6 +292,7 @@ async def operator_ws(websocket: WebSocket):
                 "mode": cur.patrol_mode,
                 "strobe": cur.strobe,
                 "siren": cur.siren,
+                "siren_tone": cur.siren_tone,
                 "esp32": cur.esp32_meta,
                 "watchdog": cur.watchdog_meta,
                 "remote": cur.remote_meta,
@@ -307,13 +311,23 @@ async def operator_ws(websocket: WebSocket):
                 msg = json.loads(raw)
                 cur = get_robot(robot_id)
                 mtype = msg.get("type")
-                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset", "patrol_mode", "strobe", "siren"):
+                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset", "patrol_mode", "strobe", "siren", "radio"):
                     if mtype == "patrol_mode":
                         cur.patrol_mode = str(msg.get("mode", "MANUAL")).upper()
                     elif mtype == "strobe":
                         cur.strobe = bool(msg.get("state", not cur.strobe))
                     elif mtype == "siren":
-                        cur.siren = bool(msg.get("state", not cur.siren))
+                        tone_val = msg.get("tone")
+                        state_val = msg.get("state")
+                        if tone_val in ("A", "B", "C", "D") and state_val is not False:
+                            cur.siren = True
+                            cur.siren_tone = tone_val
+                        elif state_val is False or tone_val in ("", "off", "none", None) and state_val is not True:
+                            cur.siren = False
+                            cur.siren_tone = None
+                        else:
+                            cur.siren = bool(state_val) if state_val is not None else (not cur.siren)
+                            cur.siren_tone = (tone_val if cur.siren and tone_val in ("A", "B", "C", "D") else ("A" if cur.siren else None))
                     elif mtype == "cmd" and msg.get("cmd") not in ("HEARTBEAT", "H", "PING"):
                         cur.patrol_mode = "MANUAL"
                     await cur.send_command(msg)
@@ -351,6 +365,7 @@ def api_status(robot_id: Optional[str] = None):
         "mode": slot.patrol_mode,
         "strobe": slot.strobe,
         "siren": slot.siren,
+        "siren_tone": slot.siren_tone,
         "gps": slot.gps,
         "nav": slot.nav,
         "ptz": slot.ptz_status(),
@@ -583,22 +598,48 @@ async def api_siren(request: Request, state: Optional[str] = None, tone: Optiona
     target = None
     if state is not None:
         target = state.lower() in ("1", "true", "on")
-    elif request.method == "POST":
+    if request.method == "POST":
         try:
             body = await request.json()
-            if "state" in body:
-                target = bool(body["state"])
-            elif "siren" in body:
-                target = bool(body["siren"])
-            if "tone" in body:
-                tone = body["tone"]
+            if isinstance(body, dict):
+                if "state" in body and body["state"] is not None:
+                    target = bool(body["state"])
+                elif "siren" in body and body["siren"] is not None:
+                    target = bool(body["siren"])
+                if "tone" in body:
+                    tone = body["tone"]
         except Exception:
             pass
-    if target is None:
-        target = not slot.siren
-    slot.siren = target
-    ok = await slot.send_command({"type": "siren", "state": slot.siren, "tone": tone})
-    return {"ok": ok, "siren": slot.siren, "tone": tone}
+    t_clean = str(tone).strip().upper() if tone is not None else None
+    if t_clean in ("A", "B", "C", "D") and target is not False:
+        slot.siren = True
+        slot.siren_tone = t_clean
+    elif target is True:
+        slot.siren = True
+        slot.siren_tone = slot.siren_tone or "A"
+    elif target is False or (t_clean is not None and t_clean in ("", "OFF", "NONE", "NULL")):
+        slot.siren = False
+        slot.siren_tone = None
+    else:
+        slot.siren = not slot.siren
+        slot.siren_tone = "A" if slot.siren else None
+    ok = await slot.send_command({"type": "siren", "state": slot.siren, "tone": slot.siren_tone})
+    return {"ok": ok, "siren": slot.siren, "tone": slot.siren_tone}
+
+
+@app.post("/api/radio")
+async def api_radio_relay(request: Request, robot_id: Optional[str] = None):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "Noto'g'ri JSON"})
+    audio = str((body or {}).get("audio", ""))
+    mime = str((body or {}).get("mime", "audio/webm"))
+    ms = int((body or {}).get("ms", 0) or 0)
+    if not audio or len(audio) > 500_000:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "Audio bo'sh yoki juda katta"})
+    ok = await get_robot(robot_id).send_command({"type": "radio", "audio": audio, "mime": mime, "ms": ms})
+    return JSONResponse(status_code=200 if ok else 503, content={"ok": ok})
 
 
 # ===========================================================================

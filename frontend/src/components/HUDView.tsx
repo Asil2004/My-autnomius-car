@@ -5,17 +5,14 @@ import { FloatingPanel } from './FloatingPanel';
 import { PtzLensView } from './PtzLensView';
 import { PanoramaLensView } from './PanoramaLensView';
 import { ptzCameraService, LENS, CAMERA_ROTATED_180, type PtzLens } from '../services/ptzCameraService';
-import { remoteLens } from '../services/ptzRelay';
 import { camLinkSettings } from '../services/camLinkSettings';
 import {
   robotCamBroadcaster,
-  watchRobotCamera,
   fleetWatcher,
   selectedRobotStore,
   type FleetState,
   type RobotTelemetry,
-  type BroadcastStatus,
-  type ViewerState
+  type BroadcastStatus
 } from '../services/robotCamLink';
 import {
   Activity,
@@ -31,10 +28,8 @@ import {
   VideoOff,
   ChevronsUp,
   ChevronsDown,
-  Camera,
   MapPin,
   RefreshCw,
-  AlertTriangle,
   Maximize2,
   Minimize2,
   ZoomIn,
@@ -46,14 +41,13 @@ import {
 } from 'lucide-react';
 
 type PanelId = 'sensors' | 'log';
-type CamId = 'face' | 'ptz' | 'right' | 'left' | 'panorama';
+type CamId = 'ptz' | 'right' | 'left' | 'panorama';
 const MODULE_LENS: Partial<Record<CamId, PtzLens>> = { ptz: LENS.ptz, right: LENS.right, left: LENS.left };
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 8;
 
 const ALL_CAMERAS: { id: CamId; short: string; long: string }[] = [
-  { id: 'face', short: 'Planshet', long: 'Planshet Kamerasi' },
   { id: 'panorama', short: '360°', long: "360° Panorama (chap + PTZ + o'ng)" },
   { id: 'ptz', short: 'PTZ', long: 'PTZ kamera' },
   { id: 'right', short: "O'ng", long: "O'ng kamera" },
@@ -84,7 +78,6 @@ export const HUDView: React.FC = () => {
     logs,
     gps,
     startRealGPS,
-    addLog,
     remote,
     setRemoteAllowed,
     speedLevel,
@@ -118,8 +111,7 @@ export const HUDView: React.FC = () => {
   // Zoom: s - masshtab (1x..8x), x/y - kadr siljishi (piksel)
   const [zoom, setZoom] = useState<{ s: number; x: number; y: number }>({ s: 1, x: 0, y: 0 });
   const zoomLevel = zoom.s;
-  const [activeCam, setActiveCam] = useState<CamId>('face');
-  const zoomFrameRef = useRef<HTMLDivElement | null>(null);
+  const [activeCam, setActiveCam] = useState<CamId>('panorama');
   const cameraAreaRef = useRef<HTMLDivElement | null>(null);
   const cameraOverlayRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -147,8 +139,8 @@ export const HUDView: React.FC = () => {
 
   /** Hozir ko'rinib turgan (zoom qilinadigan) kadr ramkasi */
   const getZoomFrame = useCallback((): HTMLElement | null => {
-    return activeCam === 'face' ? zoomFrameRef.current : cameraAreaRef.current;
-  }, [activeCam]);
+    return cameraAreaRef.current;
+  }, []);
 
   const clampZoom = (s: number, x: number, y: number, w: number, h: number) => {
     const scale = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, s));
@@ -370,34 +362,10 @@ export const HUDView: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  // Videoning haqiqiy eni/bo'yi nisbati (kamera 16:9 yoki 4:3 bo'lishi mumkin)
-  const [videoAspect, setVideoAspect] = useState(16 / 9);
-  // Video qutisi eni: panelning bo'sh joyiga nisbatni saqlagan holda sig'adigan eng katta o'lcham
-  const viewportWrapRef = useRef<HTMLDivElement | null>(null);
-  const [fitWidth, setFitWidth] = useState<number | null>(null);
-  useEffect(() => {
-    const el = viewportWrapRef.current;
-    if (!el) return;
-    const update = () => {
-      const cw = el.clientWidth;
-      const ch = el.clientHeight;
-      if (!cw) return;
-      // Balandlik aniq bo'lmasa (ustunli ko'rinish), faqat eniga qarab
-      setFitWidth(Math.floor(ch > 0 ? Math.min(cw, ch * videoAspect) : cw));
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [videoAspect]);
-  // Old kamera (planshetning o'z kamerasi). Qolganlari robotning 3-linzali PTZ moduli
-  const [cameraLoading, setCameraLoading] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  // Qurilma roli: robot planshet (kamera shu yerda) yoki operator (robot tasvirini masofadan ko'radi)
+  // Qurilma roli: robot planshet yoki operator (telemetry kuzatuvi)
   const [camRole, setCamRole] = useState(() => camLinkSettings.get().role);
   useEffect(() => camLinkSettings.subscribe((s) => setCamRole(s.role)), []);
   const isViewer = camRole === 'operator';
-  const [remoteState, setRemoteState] = useState<{ state: ViewerState; detail?: string }>({ state: 'connecting' });
   const [broadcast, setBroadcast] = useState<BroadcastStatus>(() => robotCamBroadcaster.getStatus());
   useEffect(() => robotCamBroadcaster.subscribe(setBroadcast), []);
 
@@ -411,136 +379,7 @@ export const HUDView: React.FC = () => {
     fleet.robots.find((r) => r.online)?.id ||
     chosenRobot ||
     '';
-  const [liveTel, setLiveTel] = useState<RobotTelemetry | null>(null);
-  const liveTelAtRef = useRef(0);
-  const onLiveTelemetry = useCallback((t: RobotTelemetry) => {
-    const now = Date.now();
-    if (now - liveTelAtRef.current < 250) return;
-    liveTelAtRef.current = now;
-    setLiveTel(t);
-  }, []);
-  const fleetTel = fleet.robots.find((r) => r.id === watchedRobot)?.tel ?? null;
-  const watchedTel = liveTel && liveTel.id === watchedRobot && Date.now() - liveTel.t < 5000 ? liveTel : fleetTel;
-  const mirrorVideo = camRole === 'robot';
-
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const cameraRequestRef = useRef(0);
-
-  // =========================================================================
-  // 2. PLANSHET KAMERASI OQIMINI BOSHQARISH (WebRTC orqali operatorlarga uzatish)
-  // =========================================================================
-  const stopCameraStream = useCallback(() => {
-    robotCamBroadcaster.clearSource(streamRef.current);
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
-  const startFrontalCamera = useCallback(async () => {
-    const requestId = ++cameraRequestRef.current;
-    const isStale = () => requestId !== cameraRequestRef.current;
-
-    stopCameraStream();
-    setCameraLoading(true);
-    setCameraError(null);
-
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Brauzerda kamera API mavjud emas (HTTPS talab qilinadi)');
-      }
-      const stream = await navigator.mediaDevices
-        .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-        .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
-
-      if (isStale()) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      streamRef.current = stream;
-      robotCamBroadcaster.setSource(stream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      if (isStale()) return;
-      setCameraLoading(false);
-      addLog('SYSTEM', 'success', 'Planshet kamerasi oqimi ulandi.');
-    } catch (err: unknown) {
-      if (isStale()) return;
-      setCameraLoading(false);
-      const errorMsg = err instanceof Error ? err.message : 'Kameraga ruxsat berilmadi yoki kamera topilmadi';
-      setCameraError(errorMsg);
-      addLog('SYSTEM', 'error', `Planshet kamerasi xatosi: ${errorMsg}`);
-    }
-  }, [addLog, stopCameraStream]);
-
-  // OPERATOR: o'z kamerasi ochilmaydi, robot planshetining tasviri WebRTC orqali keladi
-  const startRemoteCamera = useCallback(
-    (robotId: string) => {
-      stopCameraStream();
-      setCameraError(null);
-      setCameraLoading(true);
-      const stop = watchRobotCamera(robotId, {
-        onTelemetry: onLiveTelemetry,
-        onPtzStream: (stream) => remoteLens.setStream(stream),
-        onStream: (stream) => {
-          const v = videoRef.current;
-          if (!stream || !v) {
-            if (v) v.srcObject = null;
-            setCameraLoading(true);
-            return;
-          }
-          v.srcObject = stream;
-          v.onresize = () => {
-            if (v.videoWidth && v.videoHeight) {
-              const a = v.videoWidth / v.videoHeight;
-              setVideoAspect((prev) => (Math.abs(prev - a) > 0.01 ? a : prev));
-            }
-          };
-          void v.play().catch(() => {});
-          setCameraLoading(false);
-          setCameraError(null);
-        },
-        onBoxes: () => {},
-        onState: (state, detail) => {
-          setRemoteState((prev) => (prev.state === state && prev.detail === detail ? prev : { state, detail }));
-          if (state !== 'live') setCameraLoading(true);
-        }
-      });
-      addLog('SYSTEM', 'info', `${robotId} robot kamerasiga masofadan ulanilmoqda...`);
-      return () => {
-        stop();
-      };
-    },
-    [addLog, stopCameraStream, onLiveTelemetry]
-  );
-
-  useEffect(() => {
-    if (isViewer) {
-      if (!watchedRobot) {
-        setRemoteState({ state: 'robot-offline' });
-        setCameraLoading(true);
-        return;
-      }
-      const stop = startRemoteCamera(watchedRobot);
-      return () => {
-        stop();
-        stopCameraStream();
-        setLiveTel(null);
-      };
-    }
-    void startFrontalCamera();
-    return () => {
-      cameraRequestRef.current++;
-      stopCameraStream();
-    };
-  }, [isViewer, watchedRobot, startFrontalCamera, startRemoteCamera, stopCameraStream]);
+  const watchedTel: RobotTelemetry | null = fleet.robots.find((r) => r.id === watchedRobot)?.tel ?? null;
 
   // PTZ adjustments
   const adjustPTZ = (dPan: number, dTilt: number) => {
@@ -787,9 +626,6 @@ export const HUDView: React.FC = () => {
   }, [sendJoystickCoordinates]);
 
   const smallCameras = ALL_CAMERAS.filter((c) => c.id !== activeCam);
-  // PTZ aktiv bo'lganda (joystik chiqqanda) Face ID o'ng tomondagi bo'sh joyga o'tadi, O'ng va Chap chapda qoladi
-  const leftCameras = activeCam === 'ptz' ? smallCameras.filter((c) => c.id !== 'face') : smallCameras;
-  const rightCameras = activeCam === 'ptz' ? smallCameras.filter((c) => c.id === 'face') : [];
 
   const renderCameraTile = (cam: (typeof ALL_CAMERAS)[0], extraClass = '') => (
     <button
@@ -800,16 +636,9 @@ export const HUDView: React.FC = () => {
       style={{ aspectRatio: '16 / 9' }}
     >
       {cam.id === 'panorama' ? (
-        // Uch linzani (chap/PTZ/o'ng) birlashtirgan keng ko'rinish
         <PanoramaLensView variant="tile" label={cam.long} className="absolute inset-0" />
       ) : MODULE_LENS[cam.id] !== undefined ? (
-        // Kamera moduli linzalari (PTZ / o'ng / chap): jonli video
         <PtzLensView lens={MODULE_LENS[cam.id]!} variant="tile" label={cam.long} className="absolute inset-0" />
-      ) : cam.id === 'face' ? (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-police-blue/15 text-police-blue">
-          <Camera className="w-5 h-5 text-police-cyan" />
-          <span className="text-[10px] font-semibold text-slate-200">Planshet</span>
-        </span>
       ) : (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-500">
           <VideoOff className="w-4 h-4" />
@@ -827,43 +656,39 @@ export const HUDView: React.FC = () => {
       {/* ===== Yuqori satr: kamera manbasi, aloqa, panellar doki ===== */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-tactical-900 border-b border-tactical-700">
         <button
-          onClick={() => setActiveCam('face')}
-          aria-pressed={activeCam === 'face'}
-          title="Planshetning old/orqa kamerasi"
+          onClick={() => setActiveCam('panorama')}
+          aria-pressed={activeCam === 'panorama'}
+          title="3-linzali 360° PTZ kamera"
           className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-            activeCam === 'face' ? 'bg-police-blue text-white' : 'text-slate-300 hover:bg-tactical-800'
+            activeCam === 'panorama' ? 'bg-police-blue text-white' : 'text-slate-300 hover:bg-tactical-800'
           }`}
         >
-          <Camera className="w-3.5 h-3.5" />
-          Planshet kamerasi
+          <Radio className="w-3.5 h-3.5" />
+          360° PTZ Panorama
         </button>
 
-        {/* Kamera translyatsiyasi holati: robotda nechta operator kuzatyapti, operatorda robot bilan aloqa */}
+        {/* Park GPS/Telemetriya holati */}
         <div
           data-cam-link
-          title={isViewer ? 'Tasvir robot planshetidan keladi' : "Bu qurilma robot planshet: tasvir operatorlarga uzatiladi"}
+          title="MQTT park GPS va telemetriya holati"
           className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${
-            (isViewer ? remoteState.state === 'live' : broadcast.state === 'online')
+            (isViewer ? fleet.connected : broadcast.state === 'online')
               ? 'bg-police-green/10 text-police-green border-police-green/40'
               : 'bg-tactical-850 text-police-amber border-tactical-700'
           }`}
         >
           <Radio className="w-3.5 h-3.5" />
           {isViewer
-            ? remoteState.state === 'live'
-              ? 'Robot kamerasi: jonli'
-              : remoteState.state === 'robot-offline'
-              ? 'Robot oflayn'
-              : remoteState.state === 'error'
-              ? 'Aloqa xatosi'
-              : 'Robotga ulanmoqda'
+            ? fleet.connected
+              ? 'Park GPS aloqasi faol'
+              : 'Park ulanmoqda'
             : broadcast.duplicate
             ? `${broadcast.robotId}: ID takrorlangan!`
             : broadcast.state === 'online'
-            ? `${broadcast.robotId} efirda: ${broadcast.viewers} operator`
+            ? `${broadcast.robotId} GPS efirda`
             : broadcast.state === 'error'
-            ? 'Translyatsiya xatosi'
-            : 'Translyatsiya ulanmoqda'}
+            ? 'GPS xatosi'
+            : 'GPS ulanmoqda'}
         </div>
 
         {/* OPERATOR: qaysi robotni kuzatish + uning navigatsiya telemetriyasi (bir manbadan, sinxron) */}
@@ -950,7 +775,7 @@ export const HUDView: React.FC = () => {
           aria-label="Kichik kameralar"
           style={{ width: activeCam === 'ptz' ? 'clamp(180px, 22vw, 260px)' : 'clamp(130px, 18vw, 210px)' }}
         >
-          {leftCameras.map((cam) => renderCameraTile(cam, 'w-full max-w-[210px]'))}
+          {smallCameras.map((cam) => renderCameraTile(cam, 'w-full max-w-[210px]'))}
 
           {/* PTZ KAMERA JOYSTIGI (Iloji boricha katta, o'ta qulay) */}
           {activeCam === 'ptz' && (
@@ -1022,127 +847,44 @@ export const HUDView: React.FC = () => {
               : undefined
           }
         >
-          <div className={`flex-1 min-h-0 w-full h-full flex flex-col ${activeCam === 'face' ? '' : 'invisible'}`}>
-            {/* Viewport: oddiy rejimda kadr chapga taqalgan, fullscreen da markazda */}
-            <div
-              ref={viewportWrapRef}
-              className={`bg-black flex-1 min-h-0 w-full h-full flex items-center overflow-hidden relative ${
-                isFullscreen ? 'justify-center' : 'justify-start'
-              }`}
-            >
-              <div
-                ref={zoomFrameRef}
-                className="relative bg-black flex items-center justify-center overflow-hidden"
-                style={{
-                  aspectRatio: String(videoAspect),
-                  width: fitWidth ?? '100%',
-                  maxWidth: '100%',
-                  maxHeight: '100%'
-                }}
-              >
-
-
-                {/* 1-REJIM: PLANSHET KAMERASI (WEBRTC TRANZLYATSIYA) */}
-                <div className="absolute inset-0 bg-black" style={zoomStyle}>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className={`w-full h-full object-contain transition-transform ${mirrorVideo ? 'scale-x-[-1]' : ''}`}
+          <div
+            ref={cameraAreaRef}
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-tactical-950 text-center overflow-hidden"
+          >
+            <div className="w-full h-full flex items-center justify-center px-6" style={zoomStyle}>
+              {activeCam === 'panorama' ? (
+                <PanoramaLensView variant="main" label={ALL_CAMERAS.find((c) => c.id === activeCam)?.long ?? '360° Panorama'} />
+              ) : MODULE_LENS[activeCam] !== undefined ? (
+                <div className="relative w-full h-full">
+                  <PtzLensView
+                    lens={MODULE_LENS[activeCam]!}
+                    variant="main"
+                    label={ALL_CAMERAS.find((c) => c.id === activeCam)?.long ?? 'Kamera'}
                   />
-
-                  {cameraLoading && !isViewer && (
-                    <div className="absolute inset-0 bg-tactical-950/80 flex flex-col items-center justify-center space-y-2 z-10">
-                      <RefreshCw className="w-8 h-8 text-police-cyan animate-spin" />
-                      <span className="font-mono text-xs text-white">Planshet kamerasi ochilmoqda...</span>
-                    </div>
-                  )}
-
-                  {/* OPERATOR: robot kamerasiga ulanish holati */}
-                  {cameraLoading && isViewer && (
-                    <div className="absolute inset-0 bg-tactical-950/90 flex flex-col items-center justify-center gap-2 p-4 text-center z-10">
-                      {remoteState.state === 'robot-offline' ? (
-                        <VideoOff className="w-9 h-9 text-slate-500" />
-                      ) : remoteState.state === 'error' ? (
-                        <AlertTriangle className="w-9 h-9 text-police-red" />
-                      ) : (
-                        <RefreshCw className="w-8 h-8 text-police-cyan animate-spin" />
+                  {activeCam === 'ptz' && (
+                    <div className="absolute inset-4 flex items-center justify-center pointer-events-none">
+                      <div className="w-16 h-0.5 bg-police-cyan/40" />
+                      <div className="h-16 w-0.5 bg-police-cyan/40 absolute" />
+                      <div className="w-32 h-32 rounded-full border border-police-cyan/20 absolute" />
+                      {isPtzDragging && (
+                        <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] font-mono font-bold text-police-cyan bg-black/60 px-2 py-0.5 rounded">
+                          PTZ: {ptzKnob.x > 8 ? "O'ngga" : ptzKnob.x < -8 ? 'Chapga' : ''} {ptzKnob.y < -8 ? 'Yuqoriga' : ptzKnob.y > 8 ? 'Pastga' : ''}
+                        </span>
                       )}
-                      <span className="font-mono text-sm font-bold text-white">
-                        {remoteState.state === 'robot-offline'
-                          ? 'Robot planshet oflayn'
-                          : remoteState.state === 'error'
-                          ? "Robot kamerasiga ulanib bo'lmadi"
-                          : 'Robot kamerasiga ulanilmoqda...'}
-                      </span>
-                      <span className="font-mono text-xs text-slate-400 max-w-md">
-                        {remoteState.state === 'robot-offline'
-                          ? 'Robot planshetida Qalqon ochiq va Sozlamalar > Robotlar parkida "Robot planshet" tanlangan bo\'lishi kerak.'
-                          : remoteState.detail ?? 'Tasvir faqat robot planshetidan keladi, bu qurilmaning kamerasi ishlatilmaydi.'}
-                      </span>
-                    </div>
-                  )}
-
-                  {cameraError && (
-                    <div className="absolute inset-0 bg-tactical-950/90 flex flex-col items-center justify-center p-4 text-center z-10">
-                      <AlertTriangle className="w-10 h-10 text-police-red mb-2" />
-                      <span className="font-mono text-sm font-bold text-white">Planshet kamerasiga ulanib bo'lmadi</span>
-                      <span className="font-mono text-xs text-slate-400 mt-1 max-w-sm">{cameraError}</span>
-                      <button
-                        onClick={startFrontalCamera}
-                        className="mt-3 px-3 py-1.5 bg-police-blue text-white rounded font-mono text-xs hover:bg-police-blue/80"
-                      >
-                        Kamerani qayta yuklash
-                      </button>
                     </div>
                   )}
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2">
+                  <VideoOff className="w-10 h-10 text-slate-500" />
+                  <div className="text-sm font-semibold text-slate-200">{ALL_CAMERAS.find((c) => c.id === activeCam)?.long} ulanmagan</div>
+                  <div className="text-xs text-slate-400 max-w-xs">
+                    Raspberry Pi dan shu tomonning oqimi ulanganda kadr shu yerda ko'rinadi.
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-
-          {/* AGAR ASOSIY OYNA PLANSHET KAMERASI BO'LMASA */}
-          {activeCam !== 'face' && (
-            <div
-              ref={cameraAreaRef}
-              className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-tactical-950 text-center overflow-hidden"
-            >
-              <div className="w-full h-full flex items-center justify-center px-6" style={zoomStyle}>
-                {activeCam === 'panorama' ? (
-                  <PanoramaLensView variant="main" label={ALL_CAMERAS.find((c) => c.id === activeCam)?.long ?? '360° Panorama'} />
-                ) : MODULE_LENS[activeCam] !== undefined ? (
-                  <div className="relative w-full h-full">
-                    <PtzLensView
-                      lens={MODULE_LENS[activeCam]!}
-                      variant="main"
-                      label={ALL_CAMERAS.find((c) => c.id === activeCam)?.long ?? 'Kamera'}
-                    />
-                    {activeCam === 'ptz' && (
-                      <div className="absolute inset-4 flex items-center justify-center pointer-events-none">
-                        <div className="w-16 h-0.5 bg-police-cyan/40" />
-                        <div className="h-16 w-0.5 bg-police-cyan/40 absolute" />
-                        <div className="w-32 h-32 rounded-full border border-police-cyan/20 absolute" />
-                        {isPtzDragging && (
-                          <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] font-mono font-bold text-police-cyan bg-black/60 px-2 py-0.5 rounded">
-                            PTZ: {ptzKnob.x > 8 ? "O'ngga" : ptzKnob.x < -8 ? 'Chapga' : ''} {ptzKnob.y < -8 ? 'Yuqoriga' : ptzKnob.y > 8 ? 'Pastga' : ''}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2">
-                    <VideoOff className="w-10 h-10 text-slate-500" />
-                    <div className="text-sm font-semibold text-slate-200">{ALL_CAMERAS.find((c) => c.id === activeCam)?.long} ulanmagan</div>
-                    <div className="text-xs text-slate-400 max-w-xs">
-                      Raspberry Pi dan shu tomonning oqimi ulanganda kadr shu yerda ko'rinadi.
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* ========================================================================= */}
           {/* NVR KAMERA EKRANI ICHIDAGI HUD OVERLAY (5S AUTO-HIDE, TAP/MOVE BILAN BOSHQARILADI) */}
@@ -1246,12 +988,12 @@ export const HUDView: React.FC = () => {
                 <span className="font-bold">JONLI OQIM: {activeCam.toUpperCase()}</span>
                 <span className="text-slate-400">| QALQON IIV PATRUL</span>
               </div>
-              {activeCam !== 'face' && (
+              {activeCam !== 'panorama' && (
                 <button
-                  onClick={() => setActiveCam('face')}
+                  onClick={() => setActiveCam('panorama')}
                   className="px-2 py-0.5 rounded bg-police-blue text-white text-[10px] font-bold"
                 >
-                  Planshetga qaytish
+                  Panoramaga qaytish
                 </button>
               )}
             </div>
@@ -1259,19 +1001,9 @@ export const HUDView: React.FC = () => {
         </div>
 
         {/* ========================================================================= */}
-        {/* O'NG TOMON: PTZ aktiv bo'lganda planshet kamerasi + ROBOT HARAKAT JOYSTIGI */}
+        {/* O'NG TOMON: ROBOT HARAKAT JOYSTIGI                                        */}
         {/* ========================================================================= */}
         <div className="flex-none w-64 sm:w-72 md:w-80 h-full flex flex-col items-center justify-between p-3 bg-tactical-900/95 border-l border-tactical-700 z-10 shrink-0 select-none overflow-y-auto">
-          {rightCameras.length > 0 && (
-            <div className="w-full flex flex-col gap-2 mb-2 pb-2 border-b border-tactical-700/80 animate-in fade-in zoom-in-95 duration-200">
-              <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between px-0.5">
-                <span className="font-semibold text-police-cyan">PLANSHET KAMERA</span>
-              </div>
-              <div className="flex flex-col gap-2 w-full">
-                {rightCameras.map((cam) => renderCameraTile(cam, 'w-full shadow-md'))}
-              </div>
-            </div>
-          )}
 
           {/* Sarlavha, ESP32 statusi va oxirgi komanda */}
           <div className="w-full flex flex-col gap-1.5 mb-2">

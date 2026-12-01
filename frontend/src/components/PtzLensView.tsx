@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { VideoOff, RefreshCw } from 'lucide-react';
 import { ptzCameraService, CAMERA_ROTATED_180, type PtzLens, type PtzCameraStatus } from '../services/ptzCameraService';
 import { lensHub } from '../services/lensHub';
-import { remoteLens } from '../services/ptzRelay';
-import { camLinkSettings } from '../services/camLinkSettings';
 
 const DRAW_FPS = 15;
 
@@ -18,22 +16,15 @@ export const PtzLensView: React.FC<{
   label: string;
   className?: string;
 }> = ({ lens, variant, label, className = '' }) => {
-  // VPS / Pi 5 (/camera) to'g'ridan-to'g'ri ulansa lensHub ishlatiladi; aks holda operator WebRTC (remoteLens)
-  const [roleOperator, setRoleOperator] = useState(() => camLinkSettings.get().role === 'operator');
-  const [directStatus, setDirectStatus] = useState<PtzCameraStatus>(() => ptzCameraService.getStatus());
-  const [remoteStatus, setRemoteStatus] = useState<PtzCameraStatus>(() => remoteLens.getStatus());
-  const useRemote = roleOperator && !directStatus.reachable && !directStatus.video;
-  const hub = useRemote ? remoteLens : lensHub;
-  const status = useRemote ? remoteStatus : directStatus;
+  const [status, setStatus] = useState<PtzCameraStatus>(() => ptzCameraService.getStatus());
+  const hub = lensHub;
   const [base, setBase] = useState(() => ptzCameraService.getBase());
   const [ok, setOk] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => camLinkSettings.subscribe((s) => setRoleOperator(s.role === 'operator')), []);
   useEffect(() => ptzCameraService.onBaseChange(setBase), []);
-  useEffect(() => ptzCameraService.subscribe(setDirectStatus), []);
-  useEffect(() => remoteLens.subscribe(setRemoteStatus), []);
+  useEffect(() => ptzCameraService.subscribe(setStatus), []);
   useEffect(() => hub.acquire(), [hub]);
 
   // Chizish sikli: linza o'zgarsa yoki oqim yangilansa ham har kadrda aynan shu linza chiziladi
@@ -126,11 +117,9 @@ export const PtzLensView: React.FC<{
               {label}: {reason}
             </div>
             <div className="text-xs text-slate-400 max-w-md leading-relaxed">
-              {useRemote
-                ? "Robotga PTZ kamera moduli ulanib, robot planshetida kamera serveri tasviri ochilganda shu yerda ko'rinadi."
-                : status.reachable
+              {status.reachable
                 ? "Kamera quvvati va LAN kabelini, V380 ilovasida ONVIF yoqilganini tekshiring."
-                : `Noutbukda camera_server/start.ps1 ni ishga tushiring. Manzil: ${base} (Sozlamalar → PTZ kamera moduli).`}
+                : `Kamera serveri bilan aloqa yo'q. Manzil: ${base} (Sozlamalar → PTZ kamera moduli).`}
             </div>
           </div>
         ))}
