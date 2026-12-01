@@ -375,6 +375,29 @@ def api_status(robot_id: Optional[str] = None):
     }
 
 
+@app.get("/api/remote/status")
+def api_remote_status(request: Request, token: Optional[str] = None, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    expected = str(slot.pi_config.get("admin_token") or os.environ.get("QALQON_ADMIN_TOKEN", "qalqon123")).strip() or "qalqon123"
+    provided = str(request.headers.get("x-admin-token") or token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        return JSONResponse(status_code=401, content={"ok": False, "reason": "unauthorized", "message": "Admin token noto'g'ri"})
+
+    meta = slot.remote_meta if isinstance(slot.remote_meta, dict) and slot.remote_meta else {}
+    return {
+        "allowed": bool(meta.get("allowed", slot.pi_config.get("remote_allowed", True))),
+        "token_set": True,
+        "admin_active": bool(meta.get("admin_active", False)),
+        "local_hold": bool(meta.get("local_hold", False)),
+        "lease_active": bool(meta.get("lease_active", False)),
+        "lease_ms": int(meta.get("lease_ms", 700)),
+        "max_speed": int(meta.get("max_speed", slot.pi_config.get("remote_max_speed", 2))),
+        "last": meta.get("last"),
+        "events": meta.get("events", []),
+        "robot_online": slot.connected,
+    }
+
+
 @app.get("/api/pi/config")
 def api_pi_config_get(robot_id: Optional[str] = None):
     return get_robot(robot_id).pi_config
