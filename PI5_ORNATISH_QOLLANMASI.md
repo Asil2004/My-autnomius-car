@@ -136,3 +136,14 @@ Pi 5 qayta yongandan ~20 soniya o'tib:
 ```bash
 cd ~/My-autnomius-car && git pull origin main && sudo systemctl restart qalqon-core
 ```
+
+---
+
+## ESP32 Proshivka: Yumshoq qo'zg'alish va 2 xil ulanish (Pi + Planshet Direct)
+
+1. `esp32/esp32_bts7960_controller/esp32_bts7960_controller.ino` faylini **Arduino IDE** da ochib ESP32 ga yuklang *(qo'shimcha kutubxona sifatida faqat `PubSubClient` kerak, `Preferences` ESP32 yadrosining ichida bor)*.
+2. **Yumshoq qo'zg'alish (Soft-Start):** Gaz bosilganda PWM asta-sekin (`ramp_up = 4`, har 15 ms da) ko'tariladi; yo'nalish teskariga o'zgarsa avval `0` ga tushadi; `STOP` va Failsafe (`800 ms`) da esa darhol to'xtaydi.
+3. **2 xil Wi-Fi rejim (`DUAL` — `WIFI_AP_STA`):**
+   - **Raspberry Pi / Hotspot (`STA`) + USB Serial:** Pi 5 yoniq paytida robot avtomatik Pi/Hotspot Wi-Fi va USB Serial orqali ishlaydi.
+   - **Planshet Direct AP (`QALQON-DIRECT` / parol: `qalqon123` -> `http://192.168.4.1`):** Agar Raspberry Pi o'chib qolsa, planshet Wi-Fi sini `QALQON-DIRECT` ga ulab to'g'ridan-to'g'ri brauzerda `http://192.168.4.1` dan (yoki Sayt -> **Sozlamalar** / **#controller** -> `192.168.4.1` dan) robotni haydash va migalkani yoqish mumkin.
+

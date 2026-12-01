@@ -396,17 +396,41 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
                   </p>
                 </div>
               ) : (
-                <div>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEspIp('192.168.4.1')}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-mono font-bold ${
+                        espIp === '192.168.4.1'
+                          ? 'bg-emerald-700/40 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      Planshet Direct (192.168.4.1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEspIp('192.168.43.50')}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-mono font-bold ${
+                        espIp === '192.168.43.50'
+                          ? 'bg-teal-700/40 border-teal-400 text-teal-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      Pi/Hotspot (192.168.43.50)
+                    </button>
+                  </div>
                   <label className="block text-slate-400 mb-1">ESP32 IP Manzili:</label>
                   <input
                     type="text"
                     value={espIp}
-                    onChange={(e) => setEspIp(e.target.value)}
-                    placeholder="192.168.43.50"
+                    onChange={(e) => setEspIp(e.target.value.replace(/^https?:\/\//i, '').replace(/\/+$/, ''))}
+                    placeholder="192.168.4.1"
                     className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono outline-none"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Planshet Hotspotidan ESP32 olgan ichki IP.
+                  <p className="text-[10px] text-slate-400 leading-snug">
+                    Raspberry Pi o'chiq bo'lganda planshetni <span className="text-emerald-300 font-semibold">QALQON-DIRECT</span> (parol: <span className="text-white">qalqon123</span>) Wi-Fi ga ulab <span className="text-teal-300">192.168.4.1</span> dan boshqaring.
                   </p>
                 </div>
               )}

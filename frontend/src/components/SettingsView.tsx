@@ -11,7 +11,21 @@ export const SettingsView: React.FC = () => {
   const [espIpInput, setEspIpInput] = useState(esp32Ip);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [espTestResult, setEspTestResult] = useState<string | null>(null);
+  const [rampUp, setRampUp] = useState<number>(4);
   const gatewayBase = getGatewayBase();
+
+  const applyRampUp = async (up: number) => {
+    setRampUp(up);
+    tacticalAudio.playClick();
+    const base = espIpInput.trim().startsWith('http') ? espIpInput.trim().replace(/\/+$/, '') : `http://${espIpInput.trim()}`;
+    try {
+      await fetch(`${base}/ramp?up=${up}`, { mode: 'no-cors' });
+      setEspTestResult(`Yumshoq qo'zg'alish (Soft-Start = ${up}) ESP32 ga yuborildi.`);
+      setTimeout(() => setEspTestResult(null), 3000);
+    } catch {
+      setEspTestResult('ESP32 ga ulanib bo‘lmadi (Soft-Start yuborilmadi).');
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,10 +93,12 @@ export const SettingsView: React.FC = () => {
         <div>
           <h3 className="font-mono text-sm font-bold text-white mb-2 flex items-center space-x-2">
             <Server className="w-4 h-4 text-police-cyan" />
-            <span>ESP32 BTS7960 MOTOR MODULI (LOKAL WI-FI ZAXIRA)</span>
+            <span>ESP32 BTS7960 MOTOR MODULI (2 XIL WI-FI: PI + PLANSHET DIRECT)</span>
           </h3>
           <p className="text-xs text-slate-400 mb-4 font-mono">
-            Asosiy boshqaruv Raspberry Pi 5 USB (/dev/ttyACM0) orqali boradi; quyidagi Wi-Fi IP yoqilsa to'g'ridan-to'g'ri ESP32 ga ham yuboriladi.
+            ESP32 USB/Pi orqali ham, Wi-Fi orqali ham ishlaydi. Raspberry Pi o'chib qolganda planshetni{' '}
+            <span className="text-emerald-300 font-bold">QALQON-DIRECT</span> (parol: <span className="text-white font-bold">qalqon123</span>) Wi-Fi ga ulab{' '}
+            <span className="text-police-cyan font-bold">192.168.4.1</span> dan haydash mumkin.
           </p>
 
           <form onSubmit={handleSave} className="space-y-3 font-mono text-xs">
@@ -99,12 +115,46 @@ export const SettingsView: React.FC = () => {
                   {esp32Enabled ? 'YOQILGAN' : "O'CHIRILGAN"}
                 </button>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    tacticalAudio.playClick();
+                    setEspIpInput('http://192.168.4.1');
+                    setEsp32Ip('http://192.168.4.1');
+                  }}
+                  className={`px-3 py-2 rounded-lg border text-left transition-colors ${
+                    espIpInput.includes('192.168.4.1')
+                      ? 'bg-emerald-900/40 border-emerald-400 text-emerald-200'
+                      : 'bg-tactical-950 border-tactical-700 text-slate-300 hover:border-police-cyan'
+                  }`}
+                >
+                  <div className="font-bold">Planshet Direct AP (Pi siz)</div>
+                  <div className="text-[10px] text-slate-400">http://192.168.4.1 (QALQON-DIRECT)</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    tacticalAudio.playClick();
+                    setEspIpInput('http://192.168.43.50');
+                    setEsp32Ip('http://192.168.43.50');
+                  }}
+                  className={`px-3 py-2 rounded-lg border text-left transition-colors ${
+                    espIpInput.includes('192.168.43.50')
+                      ? 'bg-police-blue/25 border-police-cyan text-white'
+                      : 'bg-tactical-950 border-tactical-700 text-slate-300 hover:border-police-cyan'
+                  }`}
+                >
+                  <div className="font-bold">Pi / Hotspot Wi-Fi (STA)</div>
+                  <div className="text-[10px] text-slate-400">http://192.168.43.50</div>
+                </button>
+              </div>
               <div className="flex space-x-2">
                 <input
                   type="text"
                   value={espIpInput}
                   onChange={(e) => setEspIpInput(e.target.value)}
-                  placeholder="http://192.168.43.50"
+                  placeholder="http://192.168.4.1"
                   className="flex-1 bg-tactical-950 border border-tactical-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-police-cyan text-xs"
                 />
                 <button
@@ -116,6 +166,30 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
               {espTestResult && <p className="mt-1 text-[11px] text-emerald-400 font-mono">{espTestResult}</p>}
+            </div>
+
+            <div>
+              <label className="block text-police-cyan font-bold mb-1.5">Yumshoq qo'zg'alish (Soft-Start Rampa):</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { up: 2, label: 'Juda yumshoq (2)' },
+                  { up: 4, label: "O'rtacha · Tavsiya (4)" },
+                  { up: 8, label: 'Tezroq (8)' }
+                ].map((opt) => (
+                  <button
+                    key={opt.up}
+                    type="button"
+                    onClick={() => void applyRampUp(opt.up)}
+                    className={`py-2 px-2 rounded-lg border text-[11px] font-bold transition-colors ${
+                      rampUp === opt.up
+                        ? 'bg-police-blue/30 border-police-cyan text-white'
+                        : 'bg-tactical-950 border-tactical-700 text-slate-300 hover:border-tactical-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="pt-2">

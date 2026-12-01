@@ -1,39 +1,31 @@
 /*
  * ==============================================================================
- * LOYIHA: «QALQON v1.0» / AVTONOM ROBOT PLATFORMASI
+ * LOYIHA: «QALQON» / PATRUL ROBOT PLATFORMASI
  * MIKROKONTROLLER: ESP32 (WROOM-32 / NodeMCU ESP32)
  * MOTOR DRAYVER: 2x BTS7960 (IBT-2 High-Power H-Bridge, 43A)
- * 
- * ALOQA TOPOLOGIYASI:
- * 1. Robot ustidagi Planshet o'zining "Kirish nuqtasi" (Wi-Fi Hotspot)ni yoqadi.
- *    Planshetning o'zida 4G/5G mobil interneti uzilmaydi va faol qoladi!
- * 2. Ushbu ESP32 planshetning Wi-Fi Hotspotiga Station (WIFI_STA) rejimida ulanadi.
- * 3. Planshet ESP32 ga lokal IP beradi (masalan: 192.168.43.50).
- * 4. Boshqaruv:
- *    A) Lokal rejim: Planshet yoki o'sha tarmoqdagi har qanday telefon brauzerida 
- *       http://<ESP32_IP>/ manzilini ochib to'g'ridan-to'g'ri boshqarish.
- *    B) Masofaviy Web rejim (Internet / MQTT / HTTP Relay): Saytdan kelgan buyruqlar
- *       /move?dir=F, /cmd?c=F yoki MQTT broker orqali bir zumda ijro etiladi.
- * 5. Failsafe (Xavfsizlik taymeri): Agar 800 ms davomida yangi harakat buyrug'i 
- *    kelmasa, motorlar avtomatik to'xtaydi (falokatlarning oldini olish uchun).
+ *
+ * ASOSIY IMKONIYATLAR:
+ * 1. YUMSHOQ QO'ZG'ALISH (Soft-Start Ramp): Gaz bosilganda quvvat birdaniga emas,
+ *    har 15 ms da asta-sekin ko'tariladi; yo'nalish almashganda avval 0 ga tushadi;
+ *    STOP va Failsafe (800 ms) da motorlar darhol to'xtaydi.
+ * 2. 2 XIL WI-FI REJIM (DUAL = WIFI_AP_STA / STA / AP, NVS xotirada saqlanadi):
+ *    - STA: Raspberry Pi / Router / Hotspot Wi-Fi tarmog'iga ulanadi.
+ *    - AP (QALQON-DIRECT / qalqon123 -> http://192.168.4.1):
+ *      Raspberry Pi o'chib qolganda ham planshetni to'g'ridan-to'g'ri ESP32 ga ulab
+ *      robotni haydash va migalkani boshqarish mumkin!
+ * 3. USB Serial (115200 bod): Raspberry Pi 5 (/dev/ttyACM* / /dev/ttyUSB*) bilan aloqa.
  * ==============================================================================
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Preferences.h>
 #include <math.h>
-#include <HTTPClient.h>
-#include <WiFiClientSecure.h>
 
 // ==============================================================================
 // 0. MIGALKA (POLITSIYA STROBOSKOPI) RELESI
 // ==============================================================================
-// Migalka o'zining miltillash sxemasi bilan ishlaydi: ESP32 faqat rele orqali uning quvvatini yoqadi / o'chiradi.
-// Ulanish: Rele VCC -> ESP32 3.3V | Rele GND -> ESP32 GND | Rele IN -> GPIO 21
-// Migalka quvvati rele kontaktlari orqali: COM -> manba (+), NO -> migalka (+)  (NO: rele o'chiq bo'lsa migalka o'chiq)
 #define STROBE_RELE_PIN 21
-// Rele moduli qaysi signalda yoqiladi: HIGH (yuqori darajali modul) yoki LOW (past darajali, ko'p uchraydigan ko'k modullar).
-// Agar migalka teskari ishlasa (o'chiq deganda yonib tursa) shu qiymatni LOW ga almashtiring.
 #define RELE_YONIQ HIGH
 #define RELE_OCHIQ (RELE_YONIQ == HIGH ? LOW : HIGH)
 
@@ -47,7 +39,6 @@ void migalka(bool yoniq) {
 }
 
 void initMigalka() {
-  // Avval "o'chiq" darajasini yozib, keyin chiqish qilamiz: yoqilganda migalka bir lahza ham yonib ketmasin
   digitalWrite(STROBE_RELE_PIN, RELE_OCHIQ);
   pinMode(STROBE_RELE_PIN, OUTPUT);
   migalkaYoniq = false;
@@ -56,143 +47,252 @@ void initMigalka() {
 // ==============================================================================
 // 1. MASOFAVIY INTERNET BOSHQARUV (MQTT BULUT) TANLOVI
 // ==============================================================================
-// Agar Internet orqali (boshqa telefondan) boshqarmoqchi bo'lsangiz: 1 qoldiring.
-// Buning uchun Arduino IDE da "PubSubClient" kutubxonasi o'rnatilgan bo'lishi kerak.
-// Agar faqat lokal Wi-Fi (HTTP) orqali ishlatmoqchi bo'lsangiz: 0 qiling.
 #define ENABLE_MQTT 1
 
 #if ENABLE_MQTT
 #include <PubSubClient.h>
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
-const char* mqttServer          = "broker.hivemq.com";       // Ochiq bepul IoT broker
+const char* mqttServer          = "broker.hivemq.com";
 const int   mqttPort            = 1883;
-const char* mqttTopic           = "qalqon/robot/cmd";        // Masofaviy buyruqlar mavzusi
-const char* mqttTelemetryTopic  = "qalqon/robot/telemetry";  // Robot telemetriyasi (IMU, tezlik, holat)
+const char* mqttTopic           = "qalqon/robot/cmd";
+const char* mqttTelemetryTopic  = "qalqon/robot/telemetry";
 unsigned long oxirgiTelemetryVaqti = 0;
 #endif
 
 // ==============================================================================
-// 1. WI-FI SOZLAMALARI (PLANSHET HOTSPOT MA'LUMOTLARI)
+// 2. WI-FI (DUAL / STA / AP) VA NVS SOZLAMALARI
 // ==============================================================================
-// Planshetingizda "Kirish nuqtasi" (Tochka dostupa / Hotspot) nomi va parolini kiriting:
-const char* ssid     = "qalqon1";   // Planshet Hotspot nomi
-const char* password = "12345679";         // Planshet Hotspot paroli (kamida 8 belgi)
+Preferences prefs;
 
-// WebServer porti (Standart HTTP - 80)
+// 0 = DUAL (Pi/Router STA + Planshet Direct AP), 1 = Faqat STA, 2 = Faqat AP
+uint8_t wifiMode   = 0;
+String  staSsid    = "qalqon1";
+String  staPass    = "12345679";
+String  apSsid     = "QALQON-DIRECT";
+String  apPass     = "qalqon123";
+
+const IPAddress AP_IP(192, 168, 4, 1);
+const IPAddress AP_GW(192, 168, 4, 1);
+const IPAddress AP_MASK(255, 255, 255, 0);
+
 WebServer server(80);
 
 // ==============================================================================
-// 2. BTS7960 (IBT-2) MOTOR DRAYVER PINLARI
+// 3. BTS7960 (IBT-2) MOTOR DRAYVER PINLARI
 // ==============================================================================
-// 1-IBT-2 (Chap tomondagi motorlar)
 const int chapOldinga_RPWM = 25;
 const int chapOrqaga_LPWM  = 26;
-
-// 2-IBT-2 (O'ng tomondagi motorlar)
 const int ongOldinga_RPWM  = 27;
 const int ongOrqaga_LPWM   = 14;
 
-// DIQQAT: BTS7960 drayverlaridagi R_EN va L_EN pinlarini 
-// ESP32 ning 3.3V yoki 5V piniga ulab qo'yish kerak (Drayver doim yoqiq turishi uchun)!
-
 // ==============================================================================
-// 3. TEZLIK VA XAVFSIZLIK SOZLAMALARI
+// 4. TEZLIK, YUMSHOQ QO'ZG'ALISH (RAMP) VA XAVFSIZLIK
 // ==============================================================================
-int tezlik = 255;                          // Boshlang'ich tezlik (0 - 255)
-unsigned long oxirgiBuyruqVaqti = 0;       // Xavfsizlik taymeri uchun vaqt
+int tezlik = 255;                          // Tanlangan maksimal PWM (0 - 255)
+int burilishNisbati = 50;                  // Burilishda ichki g'ildirak (%)
+unsigned long oxirgiBuyruqVaqti = 0;
 const unsigned long TIMEOUT_MS = 800;      // 800 ms signal kelmasa avtotormoz
-bool harakatda = false;                    // Motorlar aylanayotganini tekshirish
+bool harakatda = false;
 
-// ==============================================================================
-// 4. MOTORLARNI BOSHQARISH FUNKSIYALARI
-// ==============================================================================
+int targetChap  = 0;                       // Maqsad kuch (-255..+255)
+int targetOng   = 0;
+int currentChap = 0;                       // Joriy PWM (-255..+255)
+int currentOng  = 0;
+int rampUpStep   = 4;                      // Gaz rampasi (har 15ms da PWM qadami: 1..30)
+int rampDownStep = 14;                     // Sekinlashish / burilish o'zgarish qadami (2..60)
+const unsigned long RAMP_INTERVAL_MS = 15;
+unsigned long oxirgiRampVaqti = 0;
+
+void loadSettings() {
+  prefs.begin("qalqon", true);
+  wifiMode     = prefs.getUChar("wifiMode", 0);
+  if (wifiMode > 2) wifiMode = 0;
+  staSsid      = prefs.getString("staSsid", "qalqon1");
+  staPass      = prefs.getString("staPass", "12345679");
+  apSsid       = prefs.getString("apSsid", "QALQON-DIRECT");
+  apPass       = prefs.getString("apPass", "qalqon123");
+  rampUpStep   = constrain(prefs.getInt("rampUp", 4), 1, 30);
+  rampDownStep = constrain(prefs.getInt("rampDown", 14), 2, 60);
+  prefs.end();
+}
+
+void saveSettings() {
+  prefs.begin("qalqon", false);
+  prefs.putUChar("wifiMode", wifiMode);
+  prefs.putString("staSsid", staSsid);
+  prefs.putString("staPass", staPass);
+  prefs.putString("apSsid", apSsid);
+  prefs.putString("apPass", apPass);
+  prefs.putInt("rampUp", rampUpStep);
+  prefs.putInt("rampDown", rampDownStep);
+  prefs.end();
+}
+
+String wifiModeName() {
+  if (wifiMode == 1) return "sta";
+  if (wifiMode == 2) return "ap";
+  return "dual";
+}
+
+void applyWifiMode(bool waitForSta = true) {
+  WiFi.disconnect(true);
+  WiFi.softAPdisconnect(true);
+  delay(80);
+
+  if (wifiMode == 0) {
+    WiFi.mode(WIFI_AP_STA);
+  } else if (wifiMode == 1) {
+    WiFi.mode(WIFI_STA);
+  } else {
+    WiFi.mode(WIFI_AP);
+  }
+
+  if (wifiMode == 0 || wifiMode == 2) {
+    WiFi.softAPConfig(AP_IP, AP_GW, AP_MASK);
+    const char* passPtr = (apPass.length() >= 8) ? apPass.c_str() : nullptr;
+    WiFi.softAP(apSsid.c_str(), passPtr);
+    Serial.print("[AP] Planshet Direct Wi-Fi faol: SSID=");
+    Serial.print(apSsid);
+    Serial.print(" | IP=");
+    Serial.println(WiFi.softAPIP());
+  }
+
+  if ((wifiMode == 0 || wifiMode == 1) && staSsid.length() > 0) {
+    WiFi.begin(staSsid.c_str(), staPass.c_str());
+    Serial.print("[STA] Wi-Fi ga ulanilmoqda (SSID: ");
+    Serial.print(staSsid);
+    Serial.print(")");
+    if (waitForSta) {
+      int urinish = 0;
+      while (WiFi.status() != WL_CONNECTED && urinish < 12) {
+        delay(500);
+        Serial.print(".");
+        urinish++;
+      }
+      if (WiFi.status() == WL_CONNECTED) {
+        Serial.print("\n[STA] Ulandi! IP: http://");
+        Serial.println(WiFi.localIP());
+      } else {
+        Serial.println("\n[STA] Router/Pi topilmadi, AP (192.168.4.1) faol qoladi.");
+      }
+    } else {
+      Serial.println();
+    }
+  }
+}
+
+void applyMotorPWM(int chap, int ong) {
+  chap = constrain(chap, -255, 255);
+  ong  = constrain(ong, -255, 255);
+
+  if (chap > 0) {
+    analogWrite(chapOldinga_RPWM, chap);
+    analogWrite(chapOrqaga_LPWM, 0);
+  } else if (chap < 0) {
+    analogWrite(chapOldinga_RPWM, 0);
+    analogWrite(chapOrqaga_LPWM, -chap);
+  } else {
+    analogWrite(chapOldinga_RPWM, 0);
+    analogWrite(chapOrqaga_LPWM, 0);
+  }
+
+  if (ong > 0) {
+    analogWrite(ongOldinga_RPWM, ong);
+    analogWrite(ongOrqaga_LPWM, 0);
+  } else if (ong < 0) {
+    analogWrite(ongOldinga_RPWM, 0);
+    analogWrite(ongOrqaga_LPWM, -ong);
+  } else {
+    analogWrite(ongOldinga_RPWM, 0);
+    analogWrite(ongOrqaga_LPWM, 0);
+  }
+}
+
+void setMotorTarget(int chap, int ong) {
+  targetChap = constrain(chap, -255, 255);
+  targetOng  = constrain(ong, -255, 255);
+  harakatda  = (targetChap != 0 || targetOng != 0);
+  oxirgiBuyruqVaqti = millis();
+}
+
+int stepMotorAxis(int cur, int tgt) {
+  if (cur == tgt) return cur;
+
+  // Yo'nalish teskariga o'zgarsa avval 0 ga yumshoq tushamiz (reduktor/BTS7960 himoyasi)
+  if ((cur > 0 && tgt < 0) || (cur < 0 && tgt > 0)) {
+    if (cur > 0) return max(0, cur - rampDownStep);
+    return min(0, cur + rampDownStep);
+  }
+
+  int step = (abs(tgt) > abs(cur)) ? rampUpStep : rampDownStep;
+  if (cur < tgt) return min(tgt, cur + step);
+  return max(tgt, cur - step);
+}
+
+void updateMotorRamp() {
+  unsigned long now = millis();
+  if (now - oxirgiRampVaqti < RAMP_INTERVAL_MS) return;
+  oxirgiRampVaqti = now;
+
+  int nextChap = stepMotorAxis(currentChap, targetChap);
+  int nextOng  = stepMotorAxis(currentOng, targetOng);
+  if (nextChap != currentChap || nextOng != currentOng) {
+    currentChap = nextChap;
+    currentOng  = nextOng;
+    applyMotorPWM(currentChap, currentOng);
+  }
+}
 
 void oldingaYur(int chapKuch, int ongKuch) {
-  analogWrite(chapOldinga_RPWM, constrain(chapKuch, 0, 255));
-  analogWrite(chapOrqaga_LPWM, 0);
-  analogWrite(ongOldinga_RPWM, constrain(ongKuch, 0, 255));
-  analogWrite(ongOrqaga_LPWM, 0);
-  harakatda = true;
-  oxirgiBuyruqVaqti = millis();
+  setMotorTarget(constrain(chapKuch, 0, 255), constrain(ongKuch, 0, 255));
 }
 
 void orqagaYur(int chapKuch, int ongKuch) {
-  analogWrite(chapOldinga_RPWM, 0);
-  analogWrite(chapOrqaga_LPWM, constrain(chapKuch, 0, 255));
-  analogWrite(ongOldinga_RPWM, 0);
-  analogWrite(ongOrqaga_LPWM, constrain(ongKuch, 0, 255));
-  harakatda = true;
-  oxirgiBuyruqVaqti = millis();
+  setMotorTarget(-constrain(chapKuch, 0, 255), -constrain(ongKuch, 0, 255));
 }
 
 void joyidaChapga(int chapOrqaKuch, int ongOldinKuch) {
-  analogWrite(chapOldinga_RPWM, 0);
-  analogWrite(chapOrqaga_LPWM, constrain(chapOrqaKuch, 0, 255));
-  analogWrite(ongOldinga_RPWM, constrain(ongOldinKuch, 0, 255));
-  analogWrite(ongOrqaga_LPWM, 0);
-  harakatda = true;
-  oxirgiBuyruqVaqti = millis();
+  setMotorTarget(-constrain(chapOrqaKuch, 0, 255), constrain(ongOldinKuch, 0, 255));
 }
 
 void joyidaOngga(int chapOldinKuch, int ongOrqaKuch) {
-  analogWrite(chapOldinga_RPWM, constrain(chapOldinKuch, 0, 255));
-  analogWrite(chapOrqaga_LPWM, 0);
-  analogWrite(ongOldinga_RPWM, 0);
-  analogWrite(ongOrqaga_LPWM, constrain(ongOrqaKuch, 0, 255));
-  harakatda = true;
-  oxirgiBuyruqVaqti = millis();
+  setMotorTarget(constrain(chapOldinKuch, 0, 255), -constrain(ongOrqaKuch, 0, 255));
 }
 
 void toxta() {
-  analogWrite(chapOldinga_RPWM, 0);
-  analogWrite(chapOrqaga_LPWM, 0);
-  analogWrite(ongOldinga_RPWM, 0);
-  analogWrite(ongOrqaga_LPWM, 0);
+  targetChap  = 0;
+  targetOng   = 0;
+  currentChap = 0;
+  currentOng  = 0;
+  applyMotorPWM(0, 0);
   harakatda = false;
 }
 
-// Silliq burilish nisbati (ichki g'ildiraklar kuchi, 50% sekinroq)
-// 4 ta DC motorli skid-steer shassilarda notekis joylarda motorlar qotib (stall) qolmasligi uchun
-int burilishNisbati = 50; // %
-
-// Barcha buyruqlarni qayta ishlovchi markaziy funksiya
 void buyruqniBajar(char xarf) {
   int yarimKuch = (tezlik * burilishNisbati) / 100;
 
   switch (xarf) {
-    case 'F': oldingaYur(tezlik, tezlik); break;        // To'g'ri oldinga (100% / 100%)
-    case 'B': orqagaYur(tezlik, tezlik); break;         // To'g'ri orqaga (100% / 100%)
-    case 'L': joyidaChapga(yarimKuch, tezlik); break;   // Tank chapga: chap 50% orqaga, o'ng 100% oldinga
-    case 'R': joyidaOngga(tezlik, yarimKuch); break;    // Tank o'ngga: chap 100% oldinga, o'ng 50% orqaga
+    case 'F': oldingaYur(tezlik, tezlik); break;
+    case 'B': orqagaYur(tezlik, tezlik); break;
+    case 'L': joyidaChapga(yarimKuch, tezlik); break;
+    case 'R': joyidaOngga(tezlik, yarimKuch); break;
     case 'G':
-    case 'Q': oldingaYur(yarimKuch, tezlik); break;     // Oldinga-chapga yoy: chap 50% oldinga, o'ng 100% oldinga
+    case 'Q': oldingaYur(yarimKuch, tezlik); break;
     case 'I':
-    case 'E': oldingaYur(tezlik, yarimKuch); break;     // Oldinga-o'ngga yoy: chap 100% oldinga, o'ng 50% oldinga
-    // Orqaga burilish: robotda rul yo'q, old g'ildiraklar erkin aylanadi (differensial boshqaruv). Orqaga yurganda
-    // robot BURILISH TOMONIDAGI emas, QARSHI tomondagi g'ildiraklar sekinlashganda o'sha tomonga buriladi
-    // (avval teskari edi: S+D bosilganda robot orqaga-CHAPGA ketardi)
-    case 'H': orqagaYur(tezlik, yarimKuch); break;      // Orqaga-chapga: chap 100% orqaga, o'ng 50% orqaga
-    case 'J': orqagaYur(yarimKuch, tezlik); break;      // Orqaga-o'ngga: chap 50% orqaga, o'ng 100% orqaga
-    case 'S': toxta(); break;                           // To'xtash
-    case '1': tezlik = 130; break;                      // 1-tezlik (sekin)
-    case '2': tezlik = 190; break;                      // 2-tezlik (o'rtacha)
-    case '3': tezlik = 255; break;                      // 3-tezlik (maksimal)
+    case 'E': oldingaYur(tezlik, yarimKuch); break;
+    case 'H': orqagaYur(tezlik, yarimKuch); break;
+    case 'J': orqagaYur(yarimKuch, tezlik); break;
+    case 'S': toxta(); break;
+    case '1': tezlik = 130; break;
+    case '2': tezlik = 190; break;
+    case '3': tezlik = 255; break;
     default:  toxta(); break;
   }
   Serial.print("ACK:");
   Serial.println(xarf);
 }
 
-/**
- * Matnli buyruq (MQTT, HTTP /move?dir=..., USB Serial): so'z yoki bitta harf.
- *   STROBE_ON / MIGALKA_ON   -> migalka yonadi
- *   STROBE_OFF / MIGALKA_OFF -> migalka o'chadi
- *   STROBE / MIGALKA         -> almashtiradi
- *   F, B, L, R, S, 1, 2, 3 ... -> harakat (buyruqniBajar)
- * Noma'lum so'zlar (masalan LIGHT_ON, HORN_ON) E'TIBORSIZ qoldiriladi: avval ularning faqat birinchi harfi olinib,
- * robot kutilmaganda burilib ketardi ("LIGHT_ON" -> 'L' chapga, "HORN_ON" -> 'H' orqaga-chapga).
- */
 bool matnliBuyruq(String msg) {
   msg.trim();
   msg.toUpperCase();
@@ -213,11 +313,6 @@ bool matnliBuyruq(String msg) {
   return true;
 }
 
-/**
- * USB Serial (Raspberry Pi) dan kelgan qism: Pi harflarni qator oxirisiz yuboradi, shuning uchun ketma-ket kelgan
- * harflar birikib qolishi mumkin ("2F"). Ma'lum so'z bo'lsa so'z sifatida; faqat harakat harflaridan iborat bo'lsa har biri
- * alohida; boshqa narsa (masalan "LIGHT_ON") e'tiborsiz.
- */
 void serialBuyruq(String s) {
   s.trim();
   s.toUpperCase();
@@ -237,7 +332,7 @@ void serialBuyruq(String s) {
 }
 
 // ==============================================================================
-// 5. O'RNATILGAN BOSHQARUV VEB-SAHIFASI (HTML + CSS + JAVASCRIPT)
+// 5. O'RNATILGAN BOSHQARUV VEB-SAHIFASI (http://192.168.4.1/ yoki STA IP)
 // ==============================================================================
 const char index_html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -247,228 +342,90 @@ const char index_html[] PROGMEM = R"rawliteral(
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Qalqon Robot Control</title>
   <style>
-    * {
-      box-sizing: border-box;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     body {
-      margin: 0;
-      padding: 0;
+      margin: 0; padding: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background-color: #0f172a;
-      color: #f8fafc;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
+      background-color: #0f172a; color: #f8fafc;
+      height: 100vh; display: flex; flex-direction: column; overflow: hidden;
     }
-    /* Yuqori panel */
     .header {
-      background: linear-gradient(135deg, #0d9488, #115e59);
-      color: white;
-      height: 52px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 20px;
-      font-size: 18px;
-      font-weight: 600;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      background: linear-gradient(135deg, #0d9488, #115e59); color: white; height: 52px;
+      display: flex; align-items: center; justify-content: space-between; padding: 0 14px;
+      font-size: 16px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
     }
-    .header-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    .header-left, .header-right { display: flex; align-items: center; gap: 10px; }
+    .status-badge { font-size: 11px; padding: 3px 8px; border-radius: 12px; background: rgba(255,255,255,0.2); }
+    .cfg-btn {
+      background: rgba(15,23,42,0.45); color: #fff; border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .status-badge {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 12px;
-      background: rgba(255,255,255,0.2);
-    }
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      font-size: 18px;
-    }
-    /* Asosiy 3 ustunli qism */
     .main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1.2fr 1fr 1.2fr;
-      gap: 16px;
-      padding: 16px;
-      height: calc(100vh - 52px);
-      max-width: 900px;
-      margin: 0 auto;
-      width: 100%;
+      flex: 1; display: grid; grid-template-columns: 1.2fr 1fr 1.2fr; gap: 14px; padding: 14px;
+      height: calc(100vh - 52px); max-width: 900px; margin: 0 auto; width: 100%;
     }
-    /* Chap va O'ng ustunlar */
-    .left-col, .right-col {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    /* Katta boshqaruv tugmalari */
+    .left-col, .right-col { display: flex; flex-direction: column; gap: 14px; }
     .ctrl-btn {
-      flex: 1;
-      background: #1e293b;
-      border: 2px solid #334155;
-      border-radius: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 6px 14px rgba(0,0,0,0.4);
-      touch-action: none;
-      transition: all 0.1s ease;
-      cursor: pointer;
+      flex: 1; background: #1e293b; border: 2px solid #334155; border-radius: 16px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.4); touch-action: none; transition: all 0.1s ease; cursor: pointer;
     }
     .ctrl-btn:active, .ctrl-btn.active {
-      background: #0d9488;
-      border-color: #14b8a6;
-      transform: scale(0.96);
-      box-shadow: 0 0 20px rgba(20, 184, 166, 0.6);
+      background: #0d9488; border-color: #14b8a6; transform: scale(0.96); box-shadow: 0 0 20px rgba(20, 184, 166, 0.6);
     }
-    .ctrl-btn svg {
-      width: 64px;
-      height: 64px;
-      fill: #f8fafc;
-    }
-    /* O'rta ustun */
-    .center-col {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 0;
-    }
+    .ctrl-btn svg { width: 64px; height: 64px; fill: #f8fafc; }
+    .center-col { display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 6px 0; }
     .speed-box {
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 12px;
-      text-align: center;
+      width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 10px; text-align: center;
     }
-    .speed-title {
-      font-size: 13px;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-bottom: 6px;
-    }
-    .speed-val {
-      font-size: 22px;
-      font-weight: 700;
-      color: #14b8a6;
-    }
-    input[type=range] {
-      width: 100%;
-      margin-top: 10px;
-      accent-color: #14b8a6;
-      height: 6px;
-      cursor: pointer;
-    }
-    /* Markaziy to'xtatish doirasi */
+    .speed-title { font-size: 12px; color: #94a3b8; text-transform: uppercase; margin-bottom: 4px; }
+    .speed-val { font-size: 20px; font-weight: 700; color: #14b8a6; }
+    input[type=range] { width: 100%; margin-top: 8px; accent-color: #14b8a6; height: 6px; cursor: pointer; }
     .car-circle {
-      width: 90px;
-      height: 90px;
-      border-radius: 50%;
+      width: 88px; height: 88px; border-radius: 50%;
       background: radial-gradient(circle, #334155 30%, #1e293b 100%);
-      border: 3px solid #ef4444;
-      box-shadow: 0 4px 16px rgba(239, 68, 68, 0.3);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: transform 0.15s ease;
+      border: 3px solid #ef4444; box-shadow: 0 4px 16px rgba(239, 68, 68, 0.3);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
     }
-    .car-circle:active {
-      transform: scale(0.92);
-      background: #ef4444;
-    }
-    .car-circle svg {
-      width: 40px;
-      height: 40px;
-      fill: #f8fafc;
-    }
-    .car-circle span {
-      font-size: 10px;
-      font-weight: 700;
-      color: #ef4444;
-      margin-top: 2px;
-    }
-    .car-circle:active span {
-      color: #fff;
-    }
-    /* Qo'shimcha tugmalar (Signal / Fara) */
-    .aux-row {
-      display: flex;
-      gap: 14px;
-      width: 100%;
-      justify-content: center;
-    }
-    .aux-btn {
-      width: 52px;
-      height: 52px;
-      border-radius: 12px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    .aux-btn:active {
-      background: #334155;
-      transform: scale(0.95);
-    }
-    .aux-btn svg {
-      width: 24px;
-      height: 24px;
-      fill: #94a3b8;
-    }
-    /* Migalka (politsiya stroboskopi) tugmasi */
+    .car-circle:active { transform: scale(0.92); background: #ef4444; }
+    .car-circle svg { width: 38px; height: 38px; fill: #f8fafc; }
+    .car-circle span { font-size: 10px; font-weight: 700; color: #ef4444; margin-top: 2px; }
+    .car-circle:active span { color: #fff; }
     .strobe-btn {
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #475569;
-      color: #f8fafc;
-      border-radius: 12px;
-      padding: 10px;
-      font-size: 13px;
-      font-weight: 800;
-      cursor: pointer;
+      width: 100%; background: #1e293b; border: 1px solid #475569; color: #f8fafc;
+      border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 800; cursor: pointer;
     }
-    .strobe-btn.on {
-      background: linear-gradient(90deg, #dc2626, #2563eb);
-      border-color: #f8fafc;
+    .strobe-btn.on { background: linear-gradient(90deg, #dc2626, #2563eb); border-color: #f8fafc; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2,6,23,0.82); display: none;
+      align-items: center; justify-content: center; padding: 16px; z-index: 50;
     }
-    .deg {
-      font-size: 13px;
-      color: #94a3b8;
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 390px; background: #1e293b; border: 1px solid #334155;
+      border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px;
     }
+    .modal label { display: flex; flex-direction: column; gap: 4px; color: #cbd5e1; font-size: 12px; }
+    .modal input, .modal select {
+      background: #0f172a; color: #fff; border: 1px solid #475569; border-radius: 8px; padding: 8px; font-size: 13px;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .btn-sec { background: #334155; color: #e2e8f0; border: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+    .btn-pri { background: #0d9488; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
   </style>
 </head>
 <body>
-
   <div class="header">
     <div class="header-left">
-      <span>🛡️ QALQON</span>
-      <span class="status-badge" id="pingBadge">ONLINE</span>
+      <span>QALQON</span>
+      <span class="status-badge" id="modeBadge">DUAL</span>
     </div>
     <div class="header-right">
-      <span id="connIcon">📶</span>
-      <span>⚡ ESP32</span>
+      <button type="button" class="cfg-btn" onclick="openCfg()">Sozlama</button>
     </div>
   </div>
 
   <div class="main">
-    <!-- Chap ustun: Oldinga va Orqaga -->
     <div class="left-col">
       <div class="ctrl-btn" id="btnU" data-cmd="F">
         <svg viewBox="0 0 24 24"><path d="M12 3L4 20l8-4 8 4z"/></svg>
@@ -478,7 +435,6 @@ const char index_html[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
-    <!-- O'rta ustun: Tezlik, IMU, Stop, Qo'shimchalar -->
     <div class="center-col">
       <div class="speed-box">
         <div class="speed-title">Tezlik</div>
@@ -486,8 +442,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         <input type="range" min="20" max="100" value="100" id="spdRange" oninput="changeSpeed(this.value)">
       </div>
 
-      <!-- Migalka (politsiya stroboskopi) -->
-      <button type="button" id="strobeBtn" class="strobe-btn" onclick="toggleStrobe()">рџљЁ MIGALKA</button>
+      <button type="button" id="strobeBtn" class="strobe-btn" onclick="toggleStrobe()">MIGALKA</button>
 
       <div class="car-circle" onclick="sendCmd('S')">
         <svg viewBox="0 0 24 24">
@@ -495,18 +450,8 @@ const char index_html[] PROGMEM = R"rawliteral(
         </svg>
         <span>STOP</span>
       </div>
-
-      <div class="aux-row">
-        <div class="aux-btn" onclick="sendCmd('HORN')">
-          <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
-        </div>
-        <div class="aux-btn" onclick="sendCmd('LIGHT')">
-          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z"/></svg>
-        </div>
-      </div>
     </div>
 
-    <!-- O'ng ustun: Chapga va O'ngga -->
     <div class="right-col">
       <div class="ctrl-btn" id="btnL" data-cmd="L">
         <svg viewBox="0 0 24 24" style="transform: rotate(-90deg);"><path d="M12 3L4 20l8-4 8 4z"/></svg>
@@ -517,74 +462,114 @@ const char index_html[] PROGMEM = R"rawliteral(
     </div>
   </div>
 
+  <div class="modal-bg" id="cfgModal">
+    <div class="modal">
+      <div style="font-weight:700;color:#2dd4bf;">ESP32 Wi-Fi va Yumshoq Qo'zg'alish</div>
+      <label>Ulanish rejimi:
+        <select id="cfgMode">
+          <option value="dual">DUAL (Pi/Router + Planshet Direct AP)</option>
+          <option value="sta">Faqat Pi / Router Wi-Fi (STA)</option>
+          <option value="ap">Faqat Planshet Direct AP (192.168.4.1)</option>
+        </select>
+      </label>
+      <label>Pi / Hotspot Wi-Fi nomi (STA SSID):
+        <input id="cfgStaSsid" type="text" placeholder="qalqon1">
+      </label>
+      <label>Pi / Hotspot paroli (o'zgarmasa bo'sh):
+        <input id="cfgStaPass" type="password" placeholder="********">
+      </label>
+      <label>Yumshoq qo'zg'alish (Soft-Start, 1=juda sekin, 15=tez):
+        <input id="cfgRampUp" type="number" min="1" max="30" value="4">
+      </label>
+      <div id="cfgMsg" style="font-size:11px;color:#94a3b8;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-sec" onclick="closeCfg()">Yopish</button>
+        <button type="button" class="btn-pri" onclick="saveCfg()">Saqlash</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let heartbeatTimer = null;
     let currentCmd = 'S';
 
     function sendCmd(cmd) {
       currentCmd = cmd;
-      fetch('/move?dir=' + cmd).catch(e => console.warn('Signal yuborishda xato:', e));
+      fetch('/move?dir=' + cmd).catch(() => {});
     }
 
     function changeSpeed(val) {
       document.getElementById('spdTxt').innerText = val;
       const pwm = Math.round((val / 100) * 255);
-      fetch('/speed?val=' + pwm).catch(e => console.warn(e));
+      fetch('/speed?val=' + pwm).catch(() => {});
     }
 
-    // Migalka (politsiya stroboskopi) relesi
     function refreshStrobe() {
       fetch('/status').then(r => r.json()).then(d => {
         const b = document.getElementById('strobeBtn');
-        if (b) { b.classList.toggle('on', !!d.strobe); b.innerText = d.strobe ? 'рџљЁ MIGALKA YONIQ' : 'рџљЁ MIGALKA'; }
+        if (b) { b.classList.toggle('on', !!d.strobe); b.innerText = d.strobe ? 'MIGALKA YONIQ' : 'MIGALKA'; }
+        const m = document.getElementById('modeBadge');
+        if (m && d.wifi_mode) m.innerText = d.wifi_mode.toUpperCase();
       }).catch(() => {});
     }
     function toggleStrobe() {
       const on = !document.getElementById('strobeBtn').classList.contains('on');
       fetch('/move?dir=' + (on ? 'STROBE_ON' : 'STROBE_OFF')).then(refreshStrobe).catch(() => {});
     }
-    setInterval(refreshStrobe, 1500);
+    setInterval(refreshStrobe, 1800);
     refreshStrobe();
 
-    // Bosib turganda uzluksiz yuborish (Keep-alive)
+    function openCfg() {
+      fetch('/wifi/config').then(r => r.json()).then(d => {
+        document.getElementById('cfgMode').value = d.mode || 'dual';
+        document.getElementById('cfgStaSsid').value = d.sta_ssid || '';
+        document.getElementById('cfgRampUp').value = d.ramp_up || 4;
+        document.getElementById('cfgMsg').innerText = 'AP: ' + (d.ap_ssid || 'QALQON-DIRECT') + ' (' + (d.ap_ip || '192.168.4.1') + ') | STA IP: ' + (d.sta_ip || '-');
+      }).catch(() => {});
+      document.getElementById('cfgModal').classList.add('open');
+    }
+    function closeCfg() { document.getElementById('cfgModal').classList.remove('open'); }
+    function saveCfg() {
+      const p = new URLSearchParams({
+        mode: document.getElementById('cfgMode').value,
+        sta_ssid: document.getElementById('cfgStaSsid').value,
+        ramp_up: document.getElementById('cfgRampUp').value,
+        apply: '1'
+      });
+      const pass = document.getElementById('cfgStaPass').value;
+      if (pass) p.set('sta_pass', pass);
+      document.getElementById('cfgMsg').innerText = 'Saqlanmoqda...';
+      fetch('/wifi/config?' + p.toString(), { method: 'POST' })
+        .then(r => r.json())
+        .then(() => { document.getElementById('cfgMsg').innerText = 'Saqlandi va qo\'llandi!'; setTimeout(closeCfg, 900); })
+        .catch(() => { document.getElementById('cfgMsg').innerText = 'Saqlandi (tarmoq qayta ulanmoqda).'; });
+    }
+
     function startMovement(cmd, btnElem) {
       btnElem.classList.add('active');
       sendCmd(cmd);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
-      heartbeatTimer = setInterval(() => {
-        if (currentCmd !== 'S') {
-          sendCmd(currentCmd);
-        }
-      }, 300);
+      heartbeatTimer = setInterval(() => { if (currentCmd !== 'S') sendCmd(currentCmd); }, 300);
     }
 
     function stopMovement(btnElem) {
       if (btnElem) btnElem.classList.remove('active');
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-      }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       sendCmd('S');
     }
 
-    // Tugmalarga hodisalarni ulash
     document.querySelectorAll('.ctrl-btn').forEach(btn => {
       const cmd = btn.getAttribute('data-cmd');
-      
-      // Touch (Sensor ekranlar uchun)
       btn.addEventListener('touchstart', (e) => { e.preventDefault(); startMovement(cmd, btn); }, {passive: false});
       btn.addEventListener('touchend', (e) => { e.preventDefault(); stopMovement(btn); }, {passive: false});
       btn.addEventListener('touchcancel', (e) => { e.preventDefault(); stopMovement(btn); }, {passive: false});
-      
-      // Sichqoncha (Kompyuter / Noutbuk uchun)
-      btn.addEventListener('mousedown', (e) => { startMovement(cmd, btn); });
-      btn.addEventListener('mouseup', (e) => { stopMovement(btn); });
-      btn.addEventListener('mouseleave', (e) => { if (btn.classList.contains('active')) stopMovement(btn); });
+      btn.addEventListener('mousedown', () => { startMovement(cmd, btn); });
+      btn.addEventListener('mouseup', () => { stopMovement(btn); });
+      btn.addEventListener('mouseleave', () => { if (btn.classList.contains('active')) stopMovement(btn); });
     });
 
-    // Klaviatura tugmalari (W, A, S, D, ArrowKeys)
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.target.tagName === 'INPUT') return;
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') startMovement('F', document.getElementById('btnU'));
       else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') startMovement('B', document.getElementById('btnD'));
       else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') startMovement('L', document.getElementById('btnL'));
@@ -608,18 +593,20 @@ const char index_html[] PROGMEM = R"rawliteral(
 // ==============================================================================
 // 6. WEBSERVER ROUTE HANDLERLARI (HTTP SO'ROV QABUL QILISH)
 // ==============================================================================
-
-// Bosh sahifa
-void handleRoot() {
+void sendCorsHeaders() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+void handleRoot() {
+  sendCorsHeaders();
   server.send_P(200, "text/html", index_html);
 }
 
-// Harakat buyrug'i: /move?dir=F, /move?x=0&y=100, /cmd?c=F yoki /cmd?speed=3
 void handleMove() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  
-  // Agar /cmd orqali tezlik yuborilgan bo'lsa
+  sendCorsHeaders();
+
   if (server.hasArg("speed")) {
     int v = server.arg("speed").toInt();
     if (v == 1) tezlik = 130;
@@ -630,7 +617,6 @@ void handleMove() {
     return;
   }
 
-  // 360° analog joystik koordinatalari: /move?x=-100..100&y=-100..100
   if (server.hasArg("x") && server.hasArg("y")) {
     int jx = constrain(server.arg("x").toInt(), -100, 100);
     int jy = constrain(server.arg("y").toInt(), -100, 100);
@@ -645,32 +631,21 @@ void handleMove() {
 
     if (abs(jy) < 20 && abs(jx) > abs(jy)) {
       int yarimKuch = (baseKuch * burilishNisbati) / 100;
-      if (jx < 0) {
-        joyidaChapga(yarimKuch, baseKuch);
-      } else {
-        joyidaOngga(baseKuch, yarimKuch);
-      }
+      if (jx < 0) joyidaChapga(yarimKuch, baseKuch);
+      else joyidaOngga(baseKuch, yarimKuch);
       server.send(200, "application/json", "{\"status\":\"ok\",\"x\":" + String(jx) + ",\"y\":" + String(jy) + "}");
       return;
     }
 
     float turnRatio = abs(jx) / 100.0f;
     float maxKamayish = (100 - burilishNisbati) / 100.0f;
-
     int chapKuch = baseKuch;
     int ongKuch = baseKuch;
-    if (jx < 0) {
-      chapKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
-    } else if (jx > 0) {
-      ongKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
-    }
+    if (jx < 0) chapKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
+    else if (jx > 0) ongKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
 
-    if (jy < -15) {
-      // Orqaga: burilish tomoni teskari (H/J bilan bir xil mantiq)
-      orqagaYur(ongKuch, chapKuch);
-    } else {
-      oldingaYur(chapKuch, ongKuch);
-    }
+    if (jy < -15) orqagaYur(ongKuch, chapKuch);
+    else oldingaYur(chapKuch, ongKuch);
     server.send(200, "application/json", "{\"status\":\"ok\",\"x\":" + String(jx) + ",\"y\":" + String(jy) + "}");
     return;
   }
@@ -688,10 +663,8 @@ void handleMove() {
   }
 }
 
-// Tezlikni o'zgartirish: /speed?val=200 yoki /speed?speed=255
 void handleSpeed() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  
+  sendCorsHeaders();
   int v = -1;
   if (server.hasArg("val")) v = server.arg("val").toInt();
   else if (server.hasArg("speed")) v = server.arg("speed").toInt();
@@ -707,31 +680,112 @@ void handleSpeed() {
   }
 }
 
-// Robot holati: /status
+void handleRamp() {
+  sendCorsHeaders();
+  bool changed = false;
+  if (server.hasArg("up")) {
+    rampUpStep = constrain(server.arg("up").toInt(), 1, 30);
+    changed = true;
+  }
+  if (server.hasArg("down")) {
+    rampDownStep = constrain(server.arg("down").toInt(), 2, 60);
+    changed = true;
+  }
+  if (changed) saveSettings();
+  server.send(200, "application/json",
+              "{\"status\":\"ok\",\"ramp_up\":" + String(rampUpStep) + ",\"ramp_down\":" + String(rampDownStep) + "}");
+}
+
+void handleWifiConfig() {
+  sendCorsHeaders();
+  if (server.method() == HTTP_OPTIONS) {
+    server.send(204);
+    return;
+  }
+
+  if (server.method() == HTTP_POST) {
+    if (server.hasArg("mode")) {
+      String m = server.arg("mode");
+      m.trim();
+      m.toLowerCase();
+      if (m == "dual" || m == "0") wifiMode = 0;
+      else if (m == "sta" || m == "1") wifiMode = 1;
+      else if (m == "ap" || m == "2") wifiMode = 2;
+    }
+    if (server.hasArg("sta_ssid")) staSsid = server.arg("sta_ssid");
+    if (server.hasArg("sta_pass") && server.arg("sta_pass").length() > 0) staPass = server.arg("sta_pass");
+    if (server.hasArg("ap_ssid") && server.arg("ap_ssid").length() > 0) apSsid = server.arg("ap_ssid");
+    if (server.hasArg("ap_pass") && server.arg("ap_pass").length() >= 8) apPass = server.arg("ap_pass");
+    if (server.hasArg("ramp_up")) rampUpStep = constrain(server.arg("ramp_up").toInt(), 1, 30);
+    if (server.hasArg("ramp_down")) rampDownStep = constrain(server.arg("ramp_down").toInt(), 2, 60);
+    saveSettings();
+
+    String json = "{\"status\":\"ok\",\"mode\":\"" + wifiModeName() + "\",\"ramp_up\":" + String(rampUpStep) + "}";
+    server.send(200, "application/json", json);
+
+    if (server.arg("apply") == "1") {
+      delay(150);
+      applyWifiMode(false);
+    }
+    return;
+  }
+
+  String staIp = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : "";
+  String apIp  = (wifiMode == 0 || wifiMode == 2) ? WiFi.softAPIP().toString() : "";
+  String json = "{";
+  json += "\"mode\":\"" + wifiModeName() + "\",";
+  json += "\"sta_ssid\":\"" + staSsid + "\",";
+  json += "\"sta_connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"sta_ip\":\"" + staIp + "\",";
+  json += "\"ap_ssid\":\"" + apSsid + "\",";
+  json += "\"ap_ip\":\"" + apIp + "\",";
+  json += "\"ramp_up\":" + String(rampUpStep) + ",";
+  json += "\"ramp_down\":" + String(rampDownStep);
+  json += "}";
+  server.send(200, "application/json", json);
+}
+
 void handleStatus() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  sendCorsHeaders();
+  bool staConn = (WiFi.status() == WL_CONNECTED);
+  String staIp = staConn ? WiFi.localIP().toString() : "";
+  String apIp  = (wifiMode == 0 || wifiMode == 2) ? WiFi.softAPIP().toString() : "";
+  String primaryIp = staConn ? staIp : apIp;
+
   String json = "{";
   json += "\"status\":\"online\",";
   json += "\"moving\":" + String(harakatda ? "true" : "false") + ",";
   json += "\"speed\":" + String(tezlik) + ",";
   json += "\"strobe\":" + String(migalkaYoniq ? "true" : "false") + ",";
-  json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
-  json += "\"rssi\":" + String(WiFi.RSSI());
+  json += "\"wifi_mode\":\"" + wifiModeName() + "\",";
+  json += "\"sta_connected\":" + String(staConn ? "true" : "false") + ",";
+  json += "\"ip\":\"" + primaryIp + "\",";
+  json += "\"sta_ip\":\"" + staIp + "\",";
+  json += "\"ap_ip\":\"" + apIp + "\",";
+  json += "\"ap_ssid\":\"" + apSsid + "\",";
+  json += "\"ap_clients\":" + String((wifiMode == 0 || wifiMode == 2) ? WiFi.softAPgetStationNum() : 0) + ",";
+  json += "\"rssi\":" + String(staConn ? WiFi.RSSI() : 0) + ",";
+  json += "\"ramp_up\":" + String(rampUpStep) + ",";
+  json += "\"ramp_down\":" + String(rampDownStep) + ",";
+  json += "\"current_l\":" + String(currentChap) + ",";
+  json += "\"current_r\":" + String(currentOng);
   json += "}";
   server.send(200, "application/json", json);
 }
 
-// Migalka: /strobe?on=1 | /strobe?on=0 | /strobe (almashtirish)
 void handleStrobe() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  sendCorsHeaders();
   if (server.hasArg("on")) migalka(server.arg("on") == "1" || server.arg("on").equalsIgnoreCase("true"));
   else migalka(!migalkaYoniq);
   server.send(200, "application/json", String("{\"status\":\"ok\",\"strobe\":") + (migalkaYoniq ? "true" : "false") + "}");
 }
 
-// Topilmagan sahifa (404)
 void handleNotFound() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  sendCorsHeaders();
+  if (server.method() == HTTP_OPTIONS) {
+    server.send(204);
+    return;
+  }
   server.send(404, "text/plain", "Not Found");
 }
 
@@ -741,12 +795,9 @@ void handleNotFound() {
 #if ENABLE_MQTT
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String msg = "";
-  for (unsigned int i = 0; i < length; i++) {
-    msg += (char)payload[i];
-  }
+  for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
   msg.trim();
 
-  // Joystik analog koordinatalari (masalan: "J:50,-80")
   if (msg.startsWith("J:")) {
     int comma = msg.indexOf(',');
     if (comma > 2) {
@@ -768,7 +819,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
           int ongKuch = baseKuch;
           if (jx < 0) chapKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
           else if (jx > 0) ongKuch = (int)(baseKuch * (1.0f - turnRatio * maxKamayish));
-          if (jy < -15) orqagaYur(ongKuch, chapKuch); // Orqaga: burilish tomoni teskari (H/J bilan bir xil)
+          if (jy < -15) orqagaYur(ongKuch, chapKuch);
           else oldingaYur(chapKuch, ongKuch);
         }
       }
@@ -776,13 +827,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // Agar tezlik bo'lsa (masalan: V:200)
   if (msg.startsWith("V:")) {
     int v = msg.substring(2).toInt();
     tezlik = constrain(v, 0, 255);
-  } 
-  // Oddiy buyruq (F, B, L, R, S ...) yoki so'z (STROBE_ON / STROBE_OFF)
-  else {
+  } else {
     matnliBuyruq(msg);
   }
 }
@@ -792,15 +840,8 @@ void reconnectMQTT() {
   if (millis() - lastMqttRetry > 5000) {
     lastMqttRetry = millis();
     String clientId = "QalqonRobot-" + String(random(0xffff), HEX);
-    Serial.print("[MQTT] HiveMQ bulutiga ulanmoqda...");
     if (mqttClient.connect(clientId.c_str())) {
-      Serial.println(" ULANDI!");
       mqttClient.subscribe(mqttTopic);
-      Serial.print("[MQTT] Obuna bo'lingan mavzu: ");
-      Serial.println(mqttTopic);
-    } else {
-      Serial.print(" Xatolik: ");
-      Serial.println(mqttClient.state());
     }
   }
 }
@@ -809,68 +850,33 @@ void reconnectMQTT() {
 // ==============================================================================
 // 8. SETUP VA LOOP
 // ==============================================================================
-
 void setup() {
   Serial.begin(115200);
-  delay(500);
+  delay(300);
   Serial.println("\n\n==========================================");
-  Serial.println("  QALQON ROBOT - ESP32 BTS7960 CONTROLLER ");
+  Serial.println("  QALQON - ESP32 BTS7960 DUAL + SOFT-START ");
   Serial.println("==========================================");
 
-  // Pinlarni chiqish (OUTPUT) holatiga o'tkazish
   pinMode(chapOldinga_RPWM, OUTPUT);
   pinMode(chapOrqaga_LPWM, OUTPUT);
   pinMode(ongOldinga_RPWM, OUTPUT);
   pinMode(ongOrqaga_LPWM, OUTPUT);
-
-  // Dastlab motorlarni to'xtatish
   toxta();
-
-  // 0. Migalka relesi (o'chiq holatda boshlanadi)
   initMigalka();
 
-#if ENABLE_HARDWARE_GPS
-  // 0.1 LG290P GNSS RTK datchigini Serial2 da ishga tushirish (RX=16, TX=17)
-  Serial2.begin(GPS_BAUD, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
-  Serial.println("[GPS] Waveshare LG290P GNSS RTK (Serial2 RX=16, TX=17, 115200) faol!");
-#endif
+  loadSettings();
+  applyWifiMode(true);
 
-  // Wi-Fi Station (STA) rejimini yoqish
-  // ESP32 o'zi tarmoq tarqatmaydi, balki planshetning Hotspotiga ulanadi!
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, password);
-
-  Serial.print("Planshet Hotspotiga ulanmoqda (SSID: ");
-  Serial.print(ssid);
-  Serial.print(")");
-
-  int urinish = 0;
-  while (WiFi.status() != WL_CONNECTED && urinish < 30) {
-    delay(500);
-    Serial.print(".");
-    urinish++;
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\n[MUVAFFAQIN!] Planshet Hotspotiga ulandi!");
-    Serial.print("ESP32 IP manzili: http://");
-    Serial.println(WiFi.localIP());
-    Serial.println("Boshqarish uchun brauzerda shu IP manzilni oching!");
-  } else {
-    Serial.println("\n[OGOHLANTIRISH] Wi-Fi ga ulanib bo'lmadi!");
-    Serial.println("Planshetda 'Kirish nuqtasi' (Hotspot) yoqilgani va SSID/parol to'g'riligini tekshiring.");
-  }
-
-  // Web server marshrutlarini sozlash
   server.on("/", HTTP_GET, handleRoot);
   server.on("/move", HTTP_GET, handleMove);
   server.on("/cmd", HTTP_GET, handleMove);
   server.on("/speed", HTTP_GET, handleSpeed);
+  server.on("/ramp", HTTP_GET, handleRamp);
+  server.on("/wifi/config", HTTP_ANY, handleWifiConfig);
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/strobe", HTTP_GET, handleStrobe);
   server.onNotFound(handleNotFound);
 
-  // Serverni ishga tushirish
   server.begin();
   Serial.println("HTTP WebServer port 80 da ishga tushdi.");
 
@@ -881,9 +887,7 @@ void setup() {
 }
 
 void loop() {
-  // 1. UART (USB Serial) orqali Raspberry Pi dan kelgan buyruqlarni qabul qilish (115200 bod)
-  //  Bitta harf (F, S ...) yoki so'z (STROBE_ON). So'z yaxlit bajarilishi uchun belgilar yig'iladi va qator oxiri
-  //  ('\n') kelganda yoki 25 ms yangi belgi kelmaganda bajariladi ("STROBE_ON" harflari alohida buyruq bo'lib ketmasin)
+  // 1. UART (Raspberry Pi USB Serial) buyruqlari
   static String serialBuf = "";
   static unsigned long serialOxirgi = 0;
   while (Serial.available()) {
@@ -901,27 +905,29 @@ void loop() {
     serialBuf = "";
   }
 
-  // 2. HTTP so'rovlarni qabul qilish
+  // 2. HTTP so'rovlar (Pi va Planshet Direct AP orqali)
   server.handleClient();
 
+  // 3. Yumshoq qo'zg'alish (Soft-Start PWM rampa)
+  updateMotorRamp();
+
 #if ENABLE_MQTT
-  if (WiFi.status() == WL_CONNECTED) {
+  if (wifiMode != 2 && WiFi.status() == WL_CONNECTED) {
     if (!mqttClient.connected()) {
       reconnectMQTT();
     } else {
       mqttClient.loop();
 
-      // Telemetriyani MQTT ga uzatish (harakatda 120ms, tinch turganda 300ms)
       unsigned long telemetryInterval = harakatda ? 120 : 300;
       if (millis() - oxirgiTelemetryVaqti >= telemetryInterval) {
         oxirgiTelemetryVaqti = millis();
-
         char teleJson[256];
         snprintf(teleJson, sizeof(teleJson),
-          "{\"status\":\"online\",\"moving\":%s,\"speed\":%d,\"strobe\":%s}",
+          "{\"status\":\"online\",\"moving\":%s,\"speed\":%d,\"strobe\":%s,\"wifi\":\"%s\"}",
           harakatda ? "true" : "false",
           tezlik,
-          migalkaYoniq ? "true" : "false"
+          migalkaYoniq ? "true" : "false",
+          wifiModeName().c_str()
         );
         mqttClient.publish(mqttTelemetryTopic, teleJson);
       }
@@ -929,17 +935,16 @@ void loop() {
   }
 #endif
 
-  // Failsafe (Avtotormoz): agar 800 ms yangi signal kelmasa, motorlarni to'xtatish
+  // 4. Failsafe: 800 ms signal kelmasa motorlarni darhol to'xtatish
   if (harakatda && (millis() - oxirgiBuyruqVaqti > TIMEOUT_MS)) {
     toxta();
   }
 
-  // Wi-Fi aloqasi uzilib qolsa avtomatik qayta ulanish
-  if (WiFi.status() != WL_CONNECTED) {
+  // 5. Faqat harakatda bo'lmaganda va STA yoqiq bo'lsa qayta ulanish (Direct AP qotmasligi uchun)
+  if (wifiMode != 2 && staSsid.length() > 0 && WiFi.status() != WL_CONNECTED && !harakatda) {
     static unsigned long lastReconnect = 0;
-    if (millis() - lastReconnect > 5000) {
+    if (millis() - lastReconnect > 20000) {
       lastReconnect = millis();
-      Serial.println("Wi-Fi uzildi. Qayta ulanishga urinilmoqda...");
       WiFi.reconnect();
     }
   }
