@@ -92,7 +92,7 @@ def load_pi_config() -> Dict[str, Any]:
         "robot_id": os.environ.get("QALQON_ROBOT_ID", "QALQON-01").strip() or "QALQON-01",
         "vps_url": os.environ.get("QALQON_VPS_URL", "https://jarvis.nspi.uz").strip() or "https://jarvis.nspi.uz",
         "vps_token": os.environ.get("QALQON_ROBOT_TOKEN", "").strip(),
-        "admin_token": os.environ.get("QALQON_ADMIN_TOKEN", "").strip(),
+        "admin_token": os.environ.get("QALQON_ADMIN_TOKEN", "qalqon123").strip() or "qalqon123",
         "default_speed": int(os.environ.get("QALQON_DEFAULT_SPEED", "2") or 2),
         "remote_allowed": True,
         "remote_max_speed": int(os.environ.get("QALQON_REMOTE_MAX_SPEED", "2") or 2),

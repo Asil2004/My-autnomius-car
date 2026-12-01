@@ -64,7 +64,7 @@ class RobotSlot:
             "robot_id": robot_id,
             "vps_url": "https://jarvis.nspi.uz",
             "vps_token": "",
-            "admin_token": "",
+            "admin_token": "qalqon123",
             "default_speed": 2,
             "remote_allowed": True,
             "remote_max_speed": 2,

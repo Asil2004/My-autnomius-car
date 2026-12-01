@@ -55,7 +55,7 @@ class RemoteControl:
     def __init__(self, arduino=None, watchdog=None):
         self.arduino = arduino
         self.watchdog = watchdog
-        self.token: str = os.environ.get("QALQON_ADMIN_TOKEN", "").strip()
+        self.token: str = os.environ.get("QALQON_ADMIN_TOKEN", "qalqon123").strip() or "qalqon123"
         self.lease_ms: float = _env_float("QALQON_LEASE_MS", 700)
         self.local_hold_ms: float = _env_float("QALQON_LOCAL_HOLD_MS", 3000)
         self.max_speed: int = int(_env_float("QALQON_REMOTE_MAX_SPEED", 2))
