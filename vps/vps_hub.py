@@ -2,24 +2,18 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================================
-QALQON — VPS Cloud Hub & Meta Quest 2 VR Relay Server
+QALQON — VPS Cloud Hub & Meta Quest 2 VR Relay Server (jarvis.nspi.uz)
 =============================================================================
 Vazifasi:
-  1. Bitta maxsus HTTPS domenda (masalan https://qalqon.uz) QALQON veb-interfeysini
-     (#hud, #vr, #controller) va barcha API/Video/WebSocket kanallarini uzatadi.
-  2. Robot ichidagi Raspberry Pi 5 (4G/5G SIM-karta yoki boshqa Wi-Fi da) ushbu
-     serverga tashqaridan bitta shifrlangan WSS (/ws/robot) orqali ulanadi:
-       - Statik IP yoki routerda port ochish SHART EMAS!
-       - Meta Quest 2 VR ko'zoynak boshqa istalgan tarmoqdan kirib boshqaradi!
-  3. Bitta HTTPS domen ichida (Mixed Content siz!):
-       - /api/webcam/stream     -> Frontal USB kamera (MJPEG)
-       - /camera/stream         -> 3-linzali PTZ kamera (lensHub 100% mos!)
-       - /camera/ptz/move|stop  -> PTZ kamerani real vaqtda burish
-       - /ws                    -> 10Hz LiDAR + real vaqtda Joystik/PTZ buyruqlari
+  1. Bitta HTTPS domenda QALQON veb-interfeysini (#hud, #vr, #controller, #admin)
+     va barcha API/Video/WebSocket kanallarini uzatadi.
+  2. Robot ichidagi Raspberry Pi 5 (4G/Wi-Fi da) serverga bitta shifrlangan
+     WSS (/ws/robot) orqali ulanadi.
+  3. Endpointlar:
+       - /camera/*              -> 3-linzali PTZ kamera (lensHub & PTZ boshqaruv)
+       - /ws                    -> Real-time Joystik / ESP32 / Status / GPS relay
        - /api/esp32/* & /cmd    -> ESP32 harakat buyruqlari
-=============================================================================
-Ishga tushirish:
-  uvicorn vps_hub:app --host 0.0.0.0 --port 8000
+       - /api/pi/config         -> Raspberry Pi 5 doimiy konfiguratsiyasi (1 marta sozlash)
 =============================================================================
 """
 
@@ -36,24 +30,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-# ---------------------------------------------------------------------------
-# Sozlamalar (.env orqali)
-# ---------------------------------------------------------------------------
 ROBOT_TOKEN = os.environ.get("QALQON_ROBOT_TOKEN", "").strip()
 DEFAULT_ROBOT_ID = os.environ.get("QALQON_DEFAULT_ROBOT_ID", "QALQON-01").strip() or "QALQON-01"
 FRAME_STALE_SEC = float(os.environ.get("QALQON_FRAME_STALE_SEC", "6.0"))
 
-# Statik veb-sayt ildiz papkasi (repo ildizi: index.html, assets/, models/, ...)
 REPO_ROOT = Path(os.environ.get("QALQON_STATIC_DIR", str(Path(__file__).resolve().parent.parent)))
 
-# Binary protokol prefikslari (Pi 5 -> VPS)
-CH_WEBCAM_JPEG = 0x01
 CH_PTZ_JPEG = 0x02
 
 
-# ---------------------------------------------------------------------------
-# Har bir ulangan robot holati va kadr buferlari
-# ---------------------------------------------------------------------------
 class RobotSlot:
     def __init__(self, robot_id: str):
         self.robot_id = robot_id
@@ -62,16 +47,7 @@ class RobotSlot:
         self.connected_at = 0.0
         self.last_seen_at = 0.0
 
-        # Frontal USB veb-kamera
-        self.webcam_jpg: Optional[bytes] = None
-        self.webcam_seq = 0
-        self.webcam_at = 0.0
-        self.webcam_event = asyncio.Event()
-        self.webcam_fps = 0.0
-        self._webcam_frames = 0
-        self._webcam_fps_t0 = time.monotonic()
-
-        # PTZ 3-linzali kamera (ustma-ust 3 ta 16:9 kadr — lensHub.ts bilan 100% mos)
+        # PTZ 3-linzali kamera (ustma-ust 3 ta 16:9 kadr)
         self.ptz_jpg: Optional[bytes] = None
         self.ptz_seq = 0
         self.ptz_at = 0.0
@@ -80,52 +56,27 @@ class RobotSlot:
         self._ptz_frames = 0
         self._ptz_fps_t0 = time.monotonic()
 
-        # Telemetriya & holatlar
-        self.lidar_payload: Dict[str, Any] = {
-            "source": "LIDAR",
-            "model": "LDROBOT STL-19P",
-            "is_connected": False,
-            "port": "vps-relay",
-            "rate_hz": 0.0,
-            "rpm": 0,
-            "packets_count": 0,
-            "crc_errors": 0,
-            "lidar": {
-                "points": [],
-                "total_points": 0,
-                "closest_obstacle": {"distance": None, "angle": None},
-                "zones": {"front": 5.0, "right": 5.0, "rear": 5.0, "left": 5.0},
-            },
-            "sonars": {"front": 250, "right": 200, "rear": 200, "left": 200},
-            "is_front_blocked": False,
-        }
-        self.webcam_meta: Dict[str, Any] = {}
         self.ptz_meta: Dict[str, Any] = {"video": {"running": False, "connected": False, "lenses": 3}, "ptz": True, "ptz_lens": 0}
         self.esp32_meta: Dict[str, Any] = {}
+        self.watchdog_meta: Dict[str, Any] = {}
+        self.remote_meta: Dict[str, Any] = {}
+        self.pi_config: Dict[str, Any] = {
+            "robot_id": robot_id,
+            "vps_url": "https://jarvis.nspi.uz",
+            "vps_token": "",
+            "admin_token": "",
+            "default_speed": 2,
+            "remote_allowed": True,
+            "remote_max_speed": 2,
+            "ptz_host": "192.168.1.100",
+        }
         self.ptz_presets: List[Dict[str, str]] = []
         self.patrol_mode = "MANUAL"
         self.strobe = False
         self.siren = False
-        self.lane_following = False
         self.gps: Dict[str, Any] = {}
-        self.gyro: Dict[str, Any] = {}
         self.nav: Dict[str, Any] = {}
         self._send_lock = asyncio.Lock()
-
-    def push_webcam_frame(self, jpg: bytes):
-        now = time.time()
-        self.webcam_jpg = jpg
-        self.webcam_seq += 1
-        self.webcam_at = now
-        self.last_seen_at = now
-        self._webcam_frames += 1
-        mono = time.monotonic()
-        if mono - self._webcam_fps_t0 >= 1.5:
-            self.webcam_fps = round(self._webcam_frames / (mono - self._webcam_fps_t0), 1)
-            self._webcam_frames = 0
-            self._webcam_fps_t0 = mono
-        self.webcam_event.set()
-        self.webcam_event.clear()
 
     def push_ptz_frame(self, jpg: bytes):
         now = time.time()
@@ -152,28 +103,6 @@ class RobotSlot:
             return True
         except Exception:
             return False
-
-    def webcam_status(self) -> Dict[str, Any]:
-        now = time.time()
-        age = round(now - self.webcam_at, 2) if self.webcam_at > 0 else None
-        fresh = self.connected and self.webcam_jpg is not None and (age is not None and age < FRAME_STALE_SEC)
-        meta = self.webcam_meta or {}
-        err = None
-        if not self.connected:
-            err = f"Robot ({self.robot_id}) VPS serverga ulanmagan"
-        elif not fresh:
-            err = meta.get("error") or "Frontal USB kameradan kadr kutilmoqda..."
-        return {
-            "available": True,
-            "connected": fresh,
-            "device": meta.get("device") or "vps-relay",
-            "name": meta.get("name") or f"{self.robot_id} USB Frontal",
-            "width": meta.get("width") or 640,
-            "height": meta.get("height") or 480,
-            "fps": self.webcam_fps or meta.get("fps") or 0.0,
-            "last_frame_age": age,
-            "error": err,
-        }
 
     def ptz_status(self) -> Dict[str, Any]:
         now = time.time()
@@ -210,7 +139,6 @@ def get_robot(robot_id: Optional[str] = None) -> RobotSlot:
         if rid not in robots:
             robots[rid] = RobotSlot(rid)
         return robots[rid]
-    # Agar default robot online bo'lsa o'shani, aks holda birinchi online robotni qaytarish
     if DEFAULT_ROBOT_ID in robots and robots[DEFAULT_ROBOT_ID].connected:
         return robots[DEFAULT_ROBOT_ID]
     for slot in robots.values():
@@ -227,10 +155,7 @@ def verify_robot_token(provided: Optional[str]) -> bool:
     return hmac.compare_digest(provided.strip(), ROBOT_TOKEN)
 
 
-# ---------------------------------------------------------------------------
-# FastAPI Ilova
-# ---------------------------------------------------------------------------
-app = FastAPI(title="QALQON VPS Cloud Relay & VR Hub", version="3.0")
+app = FastAPI(title="QALQON VPS Cloud Relay & VR Hub", version="4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -242,9 +167,10 @@ app.add_middleware(
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health():
     online = [r.robot_id for r in robots.values() if r.connected]
-    return {"ok": True, "mode": "vps_cloud_relay", "robots_online": online}
+    return {"ok": True, "status": "healthy", "mode": "vps_cloud_relay", "robots_online": online}
 
 
 @app.get("/api/robots")
@@ -256,9 +182,7 @@ def list_robots():
             "robot_id": slot.robot_id,
             "online": slot.connected,
             "last_seen_age": round(now - slot.last_seen_at, 1) if slot.last_seen_at > 0 else None,
-            "webcam_fps": slot.webcam_fps,
             "ptz_fps": slot.ptz_fps,
-            "lidar_connected": bool(slot.lidar_payload.get("is_connected")),
         })
     return {"robots": out}
 
@@ -282,7 +206,6 @@ async def robot_uplink_ws(websocket: WebSocket):
     await websocket.accept()
     slot = get_robot(robot_id)
 
-    # Agar eski ulanish osilib qolgan bo'lsa yopish
     if slot.ws is not None and slot.ws is not websocket:
         try:
             await slot.ws.close(code=1000, reason="Replaced by new uplink")
@@ -293,7 +216,7 @@ async def robot_uplink_ws(websocket: WebSocket):
     slot.connected = True
     slot.connected_at = time.time()
     slot.last_seen_at = time.time()
-    print(f"[VPS-UPLINK] ✅ Robot ulandi: {robot_id}")
+    print(f"[VPS-UPLINK] Robot ulandi: {robot_id}")
 
     try:
         while True:
@@ -303,12 +226,8 @@ async def robot_uplink_ws(websocket: WebSocket):
 
             raw_bytes = msg.get("bytes")
             if raw_bytes and len(raw_bytes) > 1:
-                ch = raw_bytes[0]
-                payload = raw_bytes[1:]
-                if ch == CH_WEBCAM_JPEG:
-                    slot.push_webcam_frame(payload)
-                elif ch == CH_PTZ_JPEG:
-                    slot.push_ptz_frame(payload)
+                if raw_bytes[0] == CH_PTZ_JPEG:
+                    slot.push_ptz_frame(raw_bytes[1:])
                 continue
 
             raw_text = msg.get("text")
@@ -318,22 +237,22 @@ async def robot_uplink_ws(websocket: WebSocket):
                     data = json.loads(raw_text)
                     mtype = data.get("type")
                     if mtype == "telemetry":
-                        if isinstance(data.get("lidar"), dict):
-                            slot.lidar_payload = data["lidar"]
-                        if isinstance(data.get("webcam"), dict):
-                            slot.webcam_meta = data["webcam"]
                         if isinstance(data.get("ptz"), dict):
                             slot.ptz_meta = data["ptz"]
                         if isinstance(data.get("esp32"), dict):
                             slot.esp32_meta = data["esp32"]
+                        if isinstance(data.get("watchdog"), dict):
+                            slot.watchdog_meta = data["watchdog"]
+                        if isinstance(data.get("remote"), dict):
+                            slot.remote_meta = data["remote"]
+                        if isinstance(data.get("pi_config"), dict) and data["pi_config"]:
+                            slot.pi_config = data["pi_config"]
                         if "mode" in data:
                             slot.patrol_mode = str(data["mode"]).upper()
                         if "strobe" in data:
                             slot.strobe = bool(data["strobe"])
                         if "siren" in data:
                             slot.siren = bool(data["siren"])
-                        if "lane_following" in data:
-                            slot.lane_following = bool(data["lane_following"])
                     elif mtype == "presets" and isinstance(data.get("presets"), list):
                         slot.ptz_presets = data["presets"]
                     elif mtype == "ping":
@@ -343,37 +262,39 @@ async def robot_uplink_ws(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     except Exception as e:
-        print(f"[VPS-UPLINK] ⚠️ Robot xatosi ({robot_id}): {e}")
+        print(f"[VPS-UPLINK] Robot xatosi ({robot_id}): {e}")
     finally:
         if slot.ws is websocket:
             slot.ws = None
             slot.connected = False
-            # Xavfsizlik: telemetriya uzildi deb belgilash
-            slot.lidar_payload["is_connected"] = False
-            slot.webcam_event.set()
-            slot.webcam_event.clear()
             slot.ptz_event.set()
             slot.ptz_event.clear()
-        print(f"[VPS-UPLINK] ❌ Robot uzildi: {robot_id}")
+        print(f"[VPS-UPLINK] Robot uzildi: {robot_id}")
 
 
 # ===========================================================================
-# 2. OPERATOR & META QUEST 2 WEBSOCKET (LiDAR + Real-time Drive/PTZ)
+# 2. OPERATOR & META QUEST 2 WEBSOCKET (/ws)
 # ===========================================================================
 @app.websocket("/ws")
 async def operator_ws(websocket: WebSocket):
     robot_id = websocket.query_params.get("robot_id")
     await websocket.accept()
-    slot = get_robot(robot_id)
 
     async def sender_loop():
         while True:
             cur = get_robot(robot_id)
-            payload = dict(cur.lidar_payload)
+            payload: Dict[str, Any] = {
+                "robot_id": cur.robot_id,
+                "robot_online": cur.connected,
+                "mode": cur.patrol_mode,
+                "strobe": cur.strobe,
+                "siren": cur.siren,
+                "esp32": cur.esp32_meta,
+                "watchdog": cur.watchdog_meta,
+                "remote": cur.remote_meta,
+            }
             if cur.gps:
                 payload["gps"] = cur.gps
-            if cur.gyro:
-                payload["gyro"] = cur.gyro
             if cur.nav:
                 payload["nav"] = cur.nav
             await websocket.send_text(json.dumps(payload, separators=(",", ":")))
@@ -386,7 +307,7 @@ async def operator_ws(websocket: WebSocket):
                 msg = json.loads(raw)
                 cur = get_robot(robot_id)
                 mtype = msg.get("type")
-                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset", "patrol_mode", "strobe", "siren", "lane_toggle"):
+                if mtype in ("joystick", "cmd", "speed", "ptz_move", "ptz_stop", "ptz_preset", "patrol_mode", "strobe", "siren"):
                     if mtype == "patrol_mode":
                         cur.patrol_mode = str(msg.get("mode", "MANUAL")).upper()
                     elif mtype == "strobe":
@@ -396,11 +317,9 @@ async def operator_ws(websocket: WebSocket):
                     elif mtype == "cmd" and msg.get("cmd") not in ("HEARTBEAT", "H", "PING"):
                         cur.patrol_mode = "MANUAL"
                     await cur.send_command(msg)
-                elif mtype in ("tablet_telemetry", "gps", "gyro"):
+                elif mtype in ("tablet_telemetry", "gps"):
                     if "gps" in msg and isinstance(msg["gps"], dict):
                         cur.gps = msg["gps"]
-                    if "gyro" in msg and isinstance(msg["gyro"], dict):
-                        cur.gyro = msg["gyro"]
                     if "nav" in msg and isinstance(msg["nav"], dict):
                         cur.nav = msg["nav"]
                     await cur.send_command(msg)
@@ -419,37 +338,46 @@ async def operator_ws(websocket: WebSocket):
 
 
 # ===========================================================================
-# 3. STATUS, LIDAR & FRONTAL WEBCAM ENDPOINTLARI (Same-Origin HTTPS)
+# 3. STATUS, GPS & PI PERSISTENT CONFIG ENDPOINTLARI
 # ===========================================================================
-@app.get("/api/lidar")
-def api_lidar(robot_id: Optional[str] = None):
-    return get_robot(robot_id).lidar_payload
-
-
 @app.get("/api/status")
 def api_status(robot_id: Optional[str] = None):
     slot = get_robot(robot_id)
-    lidar = slot.lidar_payload
     return {
-        "status": "ONLINE" if (slot.connected and lidar.get("is_connected")) else "DISCONNECTED",
+        "status": "ONLINE" if slot.connected else "DISCONNECTED",
         "cloud_relay": True,
         "robot_id": slot.robot_id,
         "robot_online": slot.connected,
-        "model": lidar.get("model", "LDROBOT STL-19P"),
-        "port": lidar.get("port", "vps-relay"),
-        "rate_hz": lidar.get("rate_hz", 0.0),
-        "packets": lidar.get("packets_count", 0),
         "mode": slot.patrol_mode,
         "strobe": slot.strobe,
         "siren": slot.siren,
-        "lane_following": slot.lane_following,
         "gps": slot.gps,
-        "gyro": slot.gyro,
         "nav": slot.nav,
-        "webcam": slot.webcam_status(),
         "ptz": slot.ptz_status(),
         "esp32": slot.esp32_meta,
+        "watchdog": slot.watchdog_meta,
+        "remote": slot.remote_meta,
     }
+
+
+@app.get("/api/pi/config")
+def api_pi_config_get(robot_id: Optional[str] = None):
+    return get_robot(robot_id).pi_config
+
+
+@app.post("/api/pi/config")
+async def api_pi_config_post(request: Request, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "Noto'g'ri JSON"})
+    if isinstance(body, dict):
+        slot.pi_config = {**slot.pi_config, **body}
+    ok = await slot.send_command({"type": "save_pi_config", "config": body})
+    if not ok:
+        return JSONResponse(status_code=503, content={"ok": False, "message": "Robot VPS ga ulanmagan"})
+    return {"ok": True, "config": slot.pi_config}
 
 
 @app.api_route("/api/gps", methods=["GET", "POST"])
@@ -460,73 +388,13 @@ async def api_gps_route(request: Request, robot_id: Optional[str] = None):
             body = await request.json()
             if "gps" in body and isinstance(body["gps"], dict):
                 slot.gps = body["gps"]
-            if "gyro" in body and isinstance(body["gyro"], dict):
-                slot.gyro = body["gyro"]
             if "nav" in body and isinstance(body["nav"], dict):
                 slot.nav = body["nav"]
-            await slot.send_command({"type": "tablet_telemetry", "gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav})
-            return {"ok": True, "gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav}
+            await slot.send_command({"type": "tablet_telemetry", "gps": slot.gps, "nav": slot.nav})
+            return {"ok": True, "gps": slot.gps, "nav": slot.nav}
         except Exception as e:
             return JSONResponse(status_code=400, content={"error": str(e)})
-    return {"gps": slot.gps, "gyro": slot.gyro, "nav": slot.nav}
-
-
-@app.get("/api/webcam/status")
-def api_webcam_status(robot_id: Optional[str] = None):
-    return JSONResponse(
-        content=get_robot(robot_id).webcam_status(),
-        headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
-    )
-
-
-@app.get("/api/webcam/snapshot")
-def api_webcam_snapshot(robot_id: Optional[str] = None):
-    slot = get_robot(robot_id)
-    if not slot.webcam_jpg:
-        return JSONResponse(status_code=503, content={"error": "Frontal kamera kadri hali kelmadi"})
-    return Response(
-        content=slot.webcam_jpg,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
-    )
-
-
-@app.get("/api/webcam/stream")
-async def api_webcam_stream(request: Request, robot_id: Optional[str] = None):
-    async def gen():
-        last_seq = -1
-        try:
-            while True:
-                if await request.is_disconnected():
-                    break
-                slot = get_robot(robot_id)
-                if slot.webcam_jpg and slot.webcam_seq != last_seq:
-                    last_seq = slot.webcam_seq
-                    jpg = slot.webcam_jpg
-                    yield (
-                        b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                        + str(len(jpg)).encode("ascii")
-                        + b"\r\n\r\n"
-                        + jpg
-                        + b"\r\n"
-                    )
-                try:
-                    await asyncio.wait_for(slot.webcam_event.wait(), timeout=1.0)
-                except asyncio.TimeoutError:
-                    pass
-        except (asyncio.CancelledError, GeneratorExit):
-            pass
-
-    return StreamingResponse(
-        gen(),
-        media_type="multipart/x-mixed-replace; boundary=frame",
-        headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-            "Pragma": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Access-Control-Allow-Origin": "*",
-        },
-    )
+    return {"gps": slot.gps, "nav": slot.nav}
 
 
 # ===========================================================================
@@ -623,11 +491,15 @@ async def camera_ptz_preset_goto(token: str, robot_id: Optional[str] = None):
 
 
 # ===========================================================================
-# 5. ESP32 MOTOR BOSHQARUV ENDPOINTLARI
+# 5. ESP32 MOTOR, PATRUL, MIGALKA & SIRENA ENDPOINTLARI
 # ===========================================================================
 @app.get("/cmd")
-async def esp32_cmd_get(c: str = "S", robot_id: Optional[str] = None):
-    ok = await get_robot(robot_id).send_command({"type": "cmd", "cmd": c})
+async def esp32_cmd_get(c: str = "S", speed: Optional[int] = None, robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    if speed is not None:
+        ok = await slot.send_command({"type": "speed", "speed": int(speed)})
+        return {"ok": ok, "speed": speed}
+    ok = await slot.send_command({"type": "cmd", "cmd": c})
     return {"ok": ok, "cmd": c}
 
 
@@ -665,9 +537,6 @@ async def esp32_speed_post(request: Request, robot_id: Optional[str] = None):
     return {"ok": ok, "speed": speed}
 
 
-# ===========================================================================
-# 6. PATRUL REJIMLARI, MIGALKA & SIRENA ENDPOINTLARI
-# ===========================================================================
 @app.api_route("/api/patrol/mode", methods=["GET", "POST"])
 async def api_patrol_mode(request: Request, mode: Optional[str] = None, robot_id: Optional[str] = None):
     slot = get_robot(robot_id)
@@ -732,29 +601,10 @@ async def api_siren(request: Request, state: Optional[str] = None, tone: Optiona
     return {"ok": ok, "siren": slot.siren, "tone": tone}
 
 
-@app.api_route("/api/lane/toggle", methods=["GET", "POST"])
-async def api_lane_toggle(request: Request, robot_id: Optional[str] = None):
-    slot = get_robot(robot_id)
-    slot.lane_following = not slot.lane_following
-    if slot.lane_following:
-        slot.patrol_mode = "LANE"
-    else:
-        if slot.patrol_mode == "LANE":
-            slot.patrol_mode = "MANUAL"
-    ok = await slot.send_command({"type": "lane_toggle", "enabled": slot.lane_following})
-    return {"ok": ok, "lane_following": slot.lane_following, "mode": slot.patrol_mode}
-
-
-@app.get("/api/lane/status")
-def api_lane_status(robot_id: Optional[str] = None):
-    slot = get_robot(robot_id)
-    return {"lane_following": slot.lane_following, "mode": slot.patrol_mode}
-
-
 # ===========================================================================
 # 6. STATIK FRONTEND SAYT (React HUD + Meta Quest 2 VR)
 # ===========================================================================
-for folder in ("assets", "images", "models", "faces", "audio"):
+for folder in ("assets", "images"):
     folder_path = REPO_ROOT / folder
     if folder_path.is_dir():
         app.mount(f"/{folder}", StaticFiles(directory=str(folder_path)), name=folder)
@@ -771,7 +621,6 @@ for static_file in ("favicon.svg", "shield.svg", "icons.svg"):
 @app.get("/robot")
 @app.get("/operator")
 @app.get("/hud")
-@app.get("/cockpit")
 def serve_index():
     index_file = REPO_ROOT / "index.html"
     if index_file.is_file():

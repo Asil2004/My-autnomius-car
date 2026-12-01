@@ -12,7 +12,6 @@
  */
 import type { MecanumCommand } from '../types/robot';
 import { navigationService, type NavState } from './navigationService';
-import { lidarSerialService } from './lidarSerialService';
 
 export interface AutopilotWaypoint {
   lat: number;
@@ -182,7 +181,7 @@ class AutopilotService {
   };
 
   getStopCm(): number {
-    return lidarSerialService.getStopCm() || AUTOPILOT_CONFIG.stopCm;
+    return AUTOPILOT_CONFIG.stopCm;
   }
 
   /** RobotContext: haqiqiy ESP32 buyrug'ini yuboruvchi funksiya */

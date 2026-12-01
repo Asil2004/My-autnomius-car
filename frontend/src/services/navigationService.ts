@@ -3,7 +3,6 @@
  *
  * Kirishlar:
  *   - GPS fix (lat, lon, aniqlik, tezlik, kurs): planshet geolokatsiyasi yoki Pi telemetriyasi
- *   - yo'nalish: headingService (robot IMU -> planshet giroskopi -> GPS kursi)
  *   - harakat belgisi: robotga "to'xta" buyrug'i berilganmi (tezlikni 0 ga tushirish uchun)
  *
  * Model (mahalliy ENU koordinatalarida, metr): har 100 ms da
@@ -12,7 +11,6 @@
  * Shu sabab GPS kechiksa yoki uzilsa ham joylashuv uzluksiz siljiydi; GPS qaytganda sakramasdan, aniqligiga
  * qarab asta tuzatiladi. Noaniq GPS (masalan 60 m) kam ta'sir qiladi, aniq GPS (4 m) tez tortadi.
  */
-import { headingService } from './headingService';
 
 export type PositionSource = 'gps' | 'dead-reckoning' | 'stale' | 'none';
 
@@ -23,7 +21,7 @@ export interface NavState {
   speed: number;
   /** 0..360, shimoldan soat yo'nalishida */
   heading: number;
-  headingSource: 'imu' | 'device' | 'gps' | 'course' | 'none';
+  headingSource: 'course' | 'none';
   positionSource: PositionSource;
   /** Joylashuv noaniqligi (1 sigma, metr) */
   accuracy: number;
@@ -162,8 +160,6 @@ class NavigationService {
   }
 
   private headingNow(): { h: number; src: NavState['headingSource'] } {
-    const g = headingService.getState();
-    if (g) return { h: g.heading, src: g.source === 'none' ? 'none' : g.source };
     if (this.courseHeading !== null) return { h: this.courseHeading, src: 'course' };
     return { h: this.state.heading, src: 'none' };
   }

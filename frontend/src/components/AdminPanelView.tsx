@@ -17,13 +17,13 @@ import {
 } from 'lucide-react';
 import type { RemoteLink, RemoteTelemetry } from '../services/remoteClient';
 import type { MecanumCommand, RemoteEvent } from '../types/robot';
+import { PiConfigCard } from './PiConfigCard';
 
 interface AdminPanelViewProps {
   link: RemoteLink;
   onExit: () => void;
 }
 
-// Yuborish oralig'i: Pi dagi deadman muddati (700 ms) dan ancha qisqa, bitta yo'qolgan paket robotni to'xtatmaydi
 const REPEAT_MS = 250;
 
 const CMD_NAMES: Record<string, string> = {
@@ -78,7 +78,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
 
   const holdRef = useRef<{ cmd: MecanumCommand; timer: number } | null>(null);
 
-  // Telemetriya (WebSocket) va aloqa kechikishi
   useEffect(() => {
     const close = link.openTelemetry(setTelemetry, setConnected);
     return close;
@@ -98,7 +97,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
     };
   }, [link]);
 
-  // Video uzilsa vaqti-vaqti bilan qayta uriniladi
   useEffect(() => {
     if (videoOk) return;
     const t = window.setInterval(() => {
@@ -116,7 +114,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
         return;
       }
       setNotice(res.message);
-      // Ruxsat yo'q bo'lsa, takrorlashni to'xtatamiz (STOP baribir yuboriladi)
       if (res.reason === 'locked' || res.reason === 'local_override' || res.reason === 'unauthorized') {
         if (holdRef.current) {
           clearInterval(holdRef.current.timer);
@@ -155,21 +152,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
     [send]
   );
 
-  // STOP: ikki marta yuboriladi (bitta paket yo'qolsa ham to'xtaydi)
   const emergencyStop = useCallback(() => {
     stopHold(false);
     void link.sendCommand('S');
     window.setTimeout(() => void link.sendCommand('S'), 120);
   }, [link, stopHold]);
 
-  // Aloqa uzilsa, takrorlash to'xtaydi (Pi deadman robotni to'xtatadi)
   useEffect(() => {
     if (!connected) stopHold(false);
   }, [connected, stopHold]);
 
-  // Klaviatura: ushlab turilganda yuradi, qo'yib yuborilganda to'xtaydi
   useEffect(() => {
-    const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+    const isTyping = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
     const down = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.repeat) return;
       const k = e.key.toLowerCase();
@@ -182,6 +177,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
       }
     };
     const up = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return;
       const cmd = KEY_MAP[e.key.toLowerCase()];
       if (cmd && holdRef.current?.cmd === cmd) stopHold(true);
     };
@@ -214,7 +210,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
     ? { tone: 'warn', text: 'Robot yonidagi operator boshqaryapti' }
     : { tone: 'ok', text: 'Boshqaruv sizda' };
 
-  const sonar = telemetry?.sonars;
+  const cpuTemp = telemetry?.watchdog?.cpu_temp_c ?? telemetry?.cpu_temp_c;
+  const ramPct = telemetry?.watchdog?.ram_used_pct;
 
   return (
     <div className="flex flex-col app-viewport bg-tactical-950 text-slate-100 overflow-hidden select-none">
@@ -268,42 +265,42 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
               <img
                 key={videoNonce}
                 src={link.videoUrl(videoNonce)}
-                alt="Robot kamerasi"
+                alt="PTZ 3-linzali kamera"
                 onError={() => setVideoOk(false)}
                 className="absolute inset-0 w-full h-full object-contain"
               />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500">
                 <VideoOff className="w-8 h-8" />
-                <span className="text-xs">Video oqimi yo'q, qayta uriniladi</span>
+                <span className="text-xs">PTZ kamera oqimi yo'q, qayta uriniladi</span>
               </div>
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-            {(
-              [
-                ['Old', sonar?.front],
-                ['Orqa', sonar?.rear],
-                ['Chap', sonar?.left],
-                ["O'ng", sonar?.right]
-              ] as const
-            ).map(([label, v]) => (
-              <div
-                key={label}
-                className={`rounded-lg border py-2 ${
-                  v !== undefined && v <= 22
-                    ? 'border-police-red/60 bg-police-red/10 text-police-red'
-                    : v !== undefined && v <= 45
-                    ? 'border-police-amber/50 bg-police-amber/10 text-police-amber'
-                    : 'border-tactical-700 bg-tactical-900 text-police-green'
-                }`}
-              >
-                <div className="text-[10px] text-slate-400">{label} sonar</div>
-                <div className="text-sm font-semibold">{v !== undefined ? `${v} sm` : '...'}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono">
+            <div className="rounded-lg border border-tactical-700 bg-tactical-900 py-2 px-2">
+              <div className="text-[10px] text-slate-400">Pi 5 CPU Harorat</div>
+              <div className="text-sm font-semibold text-police-cyan">{cpuTemp !== undefined ? `${cpuTemp}°C` : '—'}</div>
+            </div>
+            <div className="rounded-lg border border-tactical-700 bg-tactical-900 py-2 px-2">
+              <div className="text-[10px] text-slate-400">Pi 5 RAM</div>
+              <div className="text-sm font-semibold text-emerald-400">{ramPct !== undefined ? `${ramPct}%` : '—'}</div>
+            </div>
+            <div className="rounded-lg border border-tactical-700 bg-tactical-900 py-2 px-2">
+              <div className="text-[10px] text-slate-400">Watchdog Failsafe</div>
+              <div className={`text-sm font-semibold ${telemetry?.watchdog?.failsafe_active ? 'text-police-red' : 'text-police-green'}`}>
+                {telemetry?.watchdog?.failsafe_active ? 'TO‘XTATILGAN' : 'TAYYOR'}
               </div>
-            ))}
+            </div>
+            <div className="rounded-lg border border-tactical-700 bg-tactical-900 py-2 px-2">
+              <div className="text-[10px] text-slate-400">ESP32 Aloqasi</div>
+              <div className={`text-sm font-semibold ${telemetry?.esp32_connected !== false ? 'text-police-green' : 'text-police-amber'}`}>
+                {telemetry?.esp32_connected !== false ? 'FAOL' : 'UZILGAN'}
+              </div>
+            </div>
           </div>
+
+          <PiConfigCard link={link} />
 
           <div className="rounded-xl border border-tactical-700 bg-tactical-900 p-3">
             <div className="text-xs font-semibold text-slate-300 mb-2">Oxirgi buyruqlar</div>
@@ -317,7 +314,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
                   </span>
                   <span className="text-slate-200">
                     {CMD_NAMES[ev.cmd] ?? ev.cmd}
-                    {ev.reason === 'deadman' ? ' (aloqa uzildi, avto-to\'xtash)' : ''}
+                    {ev.reason === 'deadman' ? " (aloqa uzildi, avto-to'xtash)" : ''}
                     {!ev.ok ? ' (rad etildi)' : ''}
                   </span>
                 </li>
@@ -408,22 +405,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
             )}
 
             <p className="text-[11px] text-slate-400 text-center">
-              Tugmani ushlab turing: qo'yib yuborsangiz robot to'xtaydi. Klaviatura: <span className="text-police-cyan">W A S D Q E</span>, Space/Esc
-              (STOP).
+              Tugmani ushlab turing: qo'yib yuborsangiz robot to'xtaydi. Klaviatura: <span className="text-police-cyan">W A S D Q E</span>, Space/Esc (STOP).
             </p>
           </div>
 
           <div className="rounded-xl border border-tactical-700 bg-tactical-900 p-3 text-xs">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               <dt className="text-slate-400">Robot harakati</dt>
-              <dd className="text-right text-slate-100">{telemetry?.motion?.is_moving ? CMD_NAMES[telemetry.motion.last_cmd ?? ''] ?? telemetry.motion.last_cmd : "To'xtagan"}</dd>
-              <dt className="text-slate-400">Akkumulyator</dt>
               <dd className="text-right text-slate-100">
-                {telemetry?.battery?.percentage !== undefined ? `${Math.round(telemetry.battery.percentage)}%` : '...'}
-              </dd>
-              <dt className="text-slate-400">Oldinda to'siq</dt>
-              <dd className={`text-right ${telemetry?.is_front_blocked ? 'text-police-red' : 'text-police-green'}`}>
-                {telemetry?.is_front_blocked ? 'Bor, oldinga yurish bloklangan' : "Yo'q"}
+                {telemetry?.motion?.is_moving ? CMD_NAMES[telemetry.motion.last_cmd ?? ''] ?? telemetry.motion.last_cmd : "To'xtagan"}
               </dd>
               <dt className="text-slate-400">Aloqa himoyasi</dt>
               <dd className="text-right text-slate-100">{remote ? `${remote.lease_ms} ms ichida yangilanmasa to'xtaydi` : '...'}</dd>

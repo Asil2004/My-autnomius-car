@@ -29,3 +29,10 @@ phone_screen.png
 CP210x_driver/
 .claude/
 .venv/
+
+# Runtime persistent Raspberry Pi configs & tokens (never overwrite via git pull)
+raspberry_pi/pi_config.json
+raspberry_pi/vps.env
+raspberry_pi/remote.env
+raspberry_pi/ota_history.json
+raspberry_pi/logs/

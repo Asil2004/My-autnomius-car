@@ -1,9 +1,7 @@
-import type { MecanumCommand, RemoteStatus } from '../types/robot';
+import type { MecanumCommand, PiPersistentConfig, RemoteStatus } from '../types/robot';
 
 /**
- * Masofaviy admin ulanishi: internet orqali (Cloudflare Tunnel) Raspberry Pi ga.
- * Har so'rovda admin token yuboriladi (sarlavha yoki, img/WebSocket uchun, so'rov parametri). Haqiqiy himoya Pi tomonida
- * (raspberry_pi/remote_control.py): token bo'lmasa Pi hech narsa qilmaydi.
+ * Masofaviy admin ulanishi: internet orqali (jarvis.nspi.uz yoki LAN) Raspberry Pi ga.
  */
 const STORAGE_KEY = 'qalqon.remote.v1';
 
@@ -13,15 +11,14 @@ export interface RemoteConfig {
 }
 
 export interface RemoteTelemetry {
-  sonars?: { front: number; rear: number; left: number; right: number };
   battery?: { voltage?: number; percentage?: number };
-  motion?: { last_cmd?: string; speed_level?: number; is_moving?: boolean; obstacle_warning?: boolean };
-  is_front_blocked?: boolean;
-  watchdog?: { failsafe_active?: boolean; heartbeat_age_ms?: number };
+  motion?: { last_cmd?: string; speed_level?: number; is_moving?: boolean };
+  watchdog?: { failsafe_active?: boolean; heartbeat_age_ms?: number; cpu_temp_c?: number; ram_used_pct?: number };
+  cpu_temp_c?: number;
+  esp32_connected?: boolean;
   remote?: RemoteStatus;
 }
 
-/** "abc.trycloudflare.com/" -> "https://abc.trycloudflare.com". Yo'l va oxirgi slash olib tashlanadi */
 export const normalizeBaseUrl = (input: string): string => {
   let v = input.trim();
   if (!v) return '';
@@ -43,12 +40,11 @@ export const loadRemoteConfig = (): { baseUrl: string; token: string } => {
   }
 };
 
-/** Token faqat foydalanuvchi "eslab qolish" ni tanlagandagina saqlanadi */
 export const saveRemoteConfig = (cfg: RemoteConfig, rememberToken: boolean) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ baseUrl: cfg.baseUrl, token: rememberToken ? cfg.token : '' }));
   } catch {
-    // saqlab bo'lmasa, ulanish shu sessiyada ishlayveradi
+    /* session-only if storage fails */
   }
 };
 
@@ -68,20 +64,26 @@ export class RemoteLink {
   }
 
   videoUrl(nonce = 0) {
-    return `${this.cfg.baseUrl}/stream.mjpg?token=${encodeURIComponent(this.cfg.token)}&r=${nonce}`;
+    return `${this.cfg.baseUrl}/camera/stream?token=${encodeURIComponent(this.cfg.token)}&r=${nonce}`;
   }
 
-  private async request(path: string, timeoutMs = 4000): Promise<Response> {
+  private async request(path: string, timeoutMs = 4000, init?: RequestInit): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      return await fetch(`${this.cfg.baseUrl}${path}`, { headers: { 'x-admin-token': this.cfg.token }, signal: ctrl.signal });
+      return await fetch(`${this.cfg.baseUrl}${path}`, {
+        ...init,
+        headers: {
+          ...(init?.headers || {}),
+          'x-admin-token': this.cfg.token
+        },
+        signal: ctrl.signal
+      });
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** Token va manzilni tekshiradi. Natija: holat yoki xato sababi */
   async verify(): Promise<{ ok: true; status: RemoteStatus } | { ok: false; message: string }> {
     try {
       const res = await this.request('/api/remote/status');
@@ -91,11 +93,10 @@ export class RemoteLink {
       if (!res.ok) return { ok: false, message: `Pi javobi: ${res.status}` };
       return { ok: true, status: (await res.json()) as RemoteStatus };
     } catch {
-      return { ok: false, message: "Pi ga ulanib bo'lmadi. Tunnel manzili va internetni tekshiring" };
+      return { ok: false, message: "Pi ga ulanib bo'lmadi. Manzil va internetni tekshiring" };
     }
   }
 
-  /** Aloqa kechikishi (ms). Xato bo'lsa null */
   async ping(): Promise<number | null> {
     const t0 = performance.now();
     try {
@@ -114,10 +115,10 @@ export class RemoteLink {
       if (res.status === 409) return { ok: false, reason: 'local_override', message: 'Robot yonidagi operator boshqaryapti' };
       if (!res.ok) return { ok: false, reason: 'error', message: `Pi javobi: ${res.status}` };
       const body = (await res.json()) as { status?: string; message?: string };
-      if (body.status === 'blocked') return { ok: false, reason: 'blocked', message: body.message || "Oldinda to'siq bor" };
+      if (body.status === 'blocked') return { ok: false, reason: 'blocked', message: body.message || "Harakat bloklandi" };
       return { ok: true, status: body.status || 'ok' };
     } catch {
-      return { ok: false, reason: 'network', message: 'Aloqa yo\'q' };
+      return { ok: false, reason: 'network', message: "Aloqa yo'q" };
     }
   }
 
@@ -125,11 +126,37 @@ export class RemoteLink {
     try {
       await this.request(`/cmd?speed=${level}`, 2000);
     } catch {
-      // tezlik o'zgarmaydi, keyingi telemetriya haqiqiy qiymatni ko'rsatadi
+      /* next telemetry carries actual speed */
     }
   }
 
-  /** Telemetriya WebSocket (token so'rov parametrida). Uzilsa o'zi qayta ulanadi. Qaytgan funksiya ulanishni yopadi */
+  async getPiConfig(): Promise<PiPersistentConfig | null> {
+    try {
+      const res = await this.request('/api/pi/config', 4000);
+      if (!res.ok) return null;
+      return (await res.json()) as PiPersistentConfig;
+    } catch {
+      return null;
+    }
+  }
+
+  async savePiConfig(cfg: Partial<PiPersistentConfig>): Promise<{ ok: boolean; message?: string }> {
+    try {
+      const res = await this.request('/api/pi/config', 5000, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg)
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, message: body?.detail || body?.message || `Pi javobi: ${res.status}` };
+      }
+      return { ok: true, message: "Raspberry Pi doimiy sozlamalari saqlandi" };
+    } catch {
+      return { ok: false, message: "Pi ga ulanib bo'lmadi" };
+    }
+  }
+
   openTelemetry(onData: (t: RemoteTelemetry) => void, onState: (connected: boolean) => void): () => void {
     let ws: WebSocket | null = null;
     let closed = false;
@@ -148,7 +175,7 @@ export class RemoteLink {
         try {
           onData(JSON.parse(ev.data as string) as RemoteTelemetry);
         } catch {
-          // buzilgan kadr e'tiborga olinmaydi
+          /* ignore malformed telemetry */
         }
       };
       ws.onclose = () => {

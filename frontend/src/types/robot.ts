@@ -1,15 +1,6 @@
 export type MecanumCommand = 'F' | 'B' | 'L' | 'R' | 'Q' | 'E' | 'G' | 'I' | 'H' | 'J' | 'S' | 'U' | 'D';
 export type SpeedLevel = 1 | 2 | 3;
 
-/** Masofa datchiklari, sm. null = datchik yo'q / ma'lumot kelmagan (soxta qiymat ko'rsatilmaydi).
- *  front: kamera "robot ko'zi" to'siq masofasi (HUD aniqlashi yozadi) */
-export interface SonarSensors {
-  front: number | null;
-  rear: number | null;
-  left: number | null;
-  right: number | null;
-}
-
 export interface BatteryState {
   voltage: number;   // e.g. 13.2 V
   percentage: number;// 0 - 100%
@@ -25,21 +16,6 @@ export interface PTZState {
   mode: 'AUTO_CAMERA' | 'MANUAL';
 }
 
-export interface DetectedObject {
-  id: string;
-  label: string;
-  confidence: number; // 0 - 1
-  distance: number;   // meters (pinhole: real size * focal / pixel size, sonar bilan tuzatilgan)
-  distanceSource?: 'face' | 'body' | 'vehicle' | 'sonar';
-  distanceApprox?: boolean; // ramka kadr chetida kesilgan, masofa taxminiy
-  distanceUpperBound?: boolean; // odam kadrni to'ldirgan: haqiqiy masofa ko'rsatilganidan kichik
-  box: { x: number; y: number; width: number; height: number }; // percentages 0-100
-  color: string;
-  category?: 'person' | 'car' | 'vehicle' | 'sign' | 'other';
-  personName?: string;
-  isIdentifiedPerson?: boolean;
-}
-
 export interface GPSState {
   latitude: number;
   longitude: number;
@@ -53,39 +29,9 @@ export interface GPSState {
   error?: string;
 }
 
-export interface LidarPoint {
-  angle: number;    // 0 - 359 deg
-  distance: number; // meters
-  intensity: number;
-}
-
-export interface LidarInfo {
-  model: string;            // 'LDROBOT STL-19P'
-  type: string;             // '360° DToF Laser Scanner'
-  mode: 'HARDWARE' | 'SIMULATION';
-  isHardware: boolean;
-  port: string;             // e.g. 'COM4' or '/dev/ttyUSB0'
-  baudrate: number;         // 230400
-  rateHz: number;           // 10.0 Hz
-  sampleRate: number;       // 4500 pts/s
-  rangeMin: number;         // 0.05m
-  rangeMax: number;         // 12.0m
-  accuracyMm: number;       // 15 mm
-  pointsCount: number;
-  sectors: {
-    front: number;
-    rear: number;
-    left: number;
-    right: number;
-  };
-  isBlocked: boolean;
-  status: 'ONLINE' | 'SCANNING' | 'STANDBY' | 'ERROR';
-}
-
-export type PatrolMode = 'AUTONOMOUS' | 'MANUAL' | 'GAP_FOLLOW' | 'SENTRY_STATIONARY' | 'LANE';
+export type PatrolMode = 'AUTONOMOUS' | 'MANUAL' | 'SENTRY_STATIONARY';
 
 export interface SystemStatus {
-  /** Oxirgi xavfsizlik ogohlantirishi (masalan kamera to'siqni yaqin ko'rdi) */
   serialWarning: string | null;
 }
 
@@ -111,4 +57,15 @@ export interface RemoteStatus {
   max_speed: number;
   last: RemoteEvent | null;
   events: RemoteEvent[];
+}
+
+export interface PiPersistentConfig {
+  robot_id: string;
+  vps_url: string;
+  vps_token: string;
+  admin_token: string;
+  default_speed: SpeedLevel;
+  remote_allowed: boolean;
+  remote_max_speed: SpeedLevel;
+  ptz_host?: string;
 }

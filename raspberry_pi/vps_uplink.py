@@ -2,16 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 =============================================================================
-QALQON — Raspberry Pi 5 -> VPS Cloud Uplink Agent
+QALQON — Raspberry Pi 5 -> VPS Cloud Uplink Agent (jarvis.nspi.uz)
 =============================================================================
-Robot (4G SIM-karta yoki istalgan Wi-Fi da) ichida ishlaydi va bitta chiquvchi
-WSS (443-port) orqali VPS ga ulanadi:
-  1. Frontal USB veb-kamera (localhost:8000) -> 0x01 binary JPEG
-  2. PTZ 3-linzali kamera (localhost:8090)   -> 0x02 binary JPEG (4G uchun ixcham)
-  3. LiDAR 360° + Status                     -> JSON telemetriya
-  4. VPS (Meta Quest 2 VR / HUD) buyruqlari  -> ESP32 & PTZ ga real vaqtda!
-
-Statik IP yoki routerda port ochish SHART EMAS!
+Robot (4G SIM-karta yoki Wi-Fi da) bitta chiquvchi WSS (443-port) orqali VPS ga ulanadi:
+  1. PTZ 3-linzali kamera (localhost:8090)   -> 0x02 binary JPEG (4G uchun ixcham)
+  2. Status / ESP32 / Watchdog / Remote      -> JSON telemetriya
+  3. VPS (Meta Quest 2 VR / HUD / Admin)     -> ESP32 & PTZ & Pi config ga real vaqtda!
 =============================================================================
 """
 
@@ -21,7 +17,7 @@ import json
 import time
 import asyncio
 import urllib.parse
-from typing import Optional
+from pathlib import Path
 
 os.environ["OPENCV_LOG_LEVEL"] = "OFF"
 
@@ -46,11 +42,8 @@ except Exception:
     np = None
     HAS_CV2 = False
 
-# ---------------------------------------------------------------------------
-# Konfiguratsiya (env yoki /etc/qalqon/vps.env)
-# ---------------------------------------------------------------------------
-CH_WEBCAM_JPEG = b"\x01"
 CH_PTZ_JPEG = b"\x02"
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def load_env_file(path: str):
@@ -72,20 +65,28 @@ def load_env_file(path: str):
 
 
 load_env_file("/etc/qalqon/vps.env")
-load_env_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vps.env"))
+load_env_file(str(SCRIPT_DIR / "vps.env"))
 
-RAW_VPS_URL = os.environ.get("QALQON_VPS_URL", "").strip() or "https://jarvis.nspi.uz"
-ROBOT_ID = os.environ.get("QALQON_ROBOT_ID", "QALQON-01").strip() or "QALQON-01"
-ROBOT_TOKEN = os.environ.get("QALQON_ROBOT_TOKEN", "").strip()
+# pi_config.json da saqlangan qiymatlar ustuvor (planshetdan 1 marta sozlangan)
+_cfg_path = SCRIPT_DIR / "pi_config.json"
+_pi_cfg = {}
+if _cfg_path.is_file():
+    try:
+        _pi_cfg = json.loads(_cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        _pi_cfg = {}
+
+RAW_VPS_URL = str(_pi_cfg.get("vps_url") or os.environ.get("QALQON_VPS_URL", "") or "https://jarvis.nspi.uz").strip()
+ROBOT_ID = str(_pi_cfg.get("robot_id") or os.environ.get("QALQON_ROBOT_ID", "QALQON-01") or "QALQON-01").strip()
+ROBOT_TOKEN = str(_pi_cfg.get("vps_token") if _pi_cfg.get("vps_token") is not None else os.environ.get("QALQON_ROBOT_TOKEN", "")).strip()
 
 LOCAL_HUB_URL = os.environ.get("QALQON_LOCAL_HUB", "http://127.0.0.1:8000").rstrip("/")
 LOCAL_PTZ_URL = os.environ.get("QALQON_LOCAL_PTZ", "http://127.0.0.1:8090").rstrip("/")
 
-WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "12"))
 PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "10"))
 PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "960"))
 PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "58"))
-LIDAR_HZ = float(os.environ.get("LIDAR_UPLINK_HZ", "8"))
+TELEM_HZ = float(os.environ.get("TELEM_UPLINK_HZ", "5"))
 
 
 def build_ws_url(raw: str) -> str:
@@ -107,7 +108,7 @@ def build_ws_url(raw: str) -> str:
 
 
 def downscale_ptz_jpeg(jpg_bytes: bytes) -> bytes:
-    """1920x3240 (3-linza) kadrni 4G tarmoqqa moslab (masalan 960x1620, q=58) yengillashtiradi."""
+    """1920x3240 (3-linza) kadrni 4G tarmoqqa moslab yengillashtiradi."""
     if not HAS_CV2 or PTZ_MAX_WIDTH <= 0:
         return jpg_bytes
     try:
@@ -159,25 +160,23 @@ async def handle_vps_command(http: httpx.AsyncClient, msg: dict):
                 timeout=1.5,
             )
         elif mtype == "patrol_mode":
-            mode = msg.get("mode", "MANUAL")
             await http.post(
                 f"{LOCAL_HUB_URL}/api/patrol/mode",
-                json={"mode": str(mode)},
+                json={"mode": str(msg.get("mode", "MANUAL"))},
                 timeout=1.5,
             )
         elif mtype == "strobe":
-            on_val = msg.get("on")
-            params = {"on": on_val} if on_val is not None else {}
+            on_val = msg.get("on", msg.get("state"))
+            params = {"on": int(bool(on_val))} if on_val is not None else {}
             await http.get(f"{LOCAL_HUB_URL}/strobe", params=params, timeout=1.5)
         elif mtype == "siren":
-            await http.get(f"{LOCAL_HUB_URL}/siren", timeout=1.5)
-        elif mtype == "lane_toggle":
-            await http.get(f"{LOCAL_HUB_URL}/api/lane/toggle", timeout=1.5)
-        elif mtype in ("tablet_telemetry", "gps", "gyro"):
-            try:
-                await http.post(f"{LOCAL_HUB_URL}/api/gps", json=msg, timeout=1.5)
-            except Exception:
-                pass
+            state_val = msg.get("state")
+            params = {"state": "1" if state_val else "0"} if state_val is not None else {}
+            await http.get(f"{LOCAL_HUB_URL}/siren", params=params, timeout=1.5)
+        elif mtype in ("tablet_telemetry", "gps"):
+            await http.post(f"{LOCAL_HUB_URL}/api/gps", json=msg, timeout=1.5)
+        elif mtype == "save_pi_config" and isinstance(msg.get("config"), dict):
+            await http.post(f"{LOCAL_HUB_URL}/api/pi/config", json=msg["config"], timeout=3.0)
         elif mtype == "ptz_move":
             payload = {
                 "pan": float(msg.get("pan", 0)),
@@ -213,21 +212,7 @@ async def run_uplink_session(ws_url: str):
             ping_timeout=15,
             max_size=4 * 1024 * 1024,
         ) as ws:
-            print(f"[UPLINK] ✅ VPS ga ulandi ({ROBOT_ID}) -> {RAW_VPS_URL}")
-
-            async def webcam_task():
-                interval = 1.0 / max(1.0, WEBCAM_FPS)
-                while True:
-                    t0 = time.monotonic()
-                    try:
-                        r = await http.get(f"{LOCAL_HUB_URL}/api/webcam/snapshot", timeout=1.5)
-                        if r.status_code == 200 and r.content:
-                            await safe_send(ws, CH_WEBCAM_JPEG + r.content)
-                    except Exception:
-                        await asyncio.sleep(0.5)
-                    wait = interval - (time.monotonic() - t0)
-                    if wait > 0:
-                        await asyncio.sleep(wait)
+            print(f"[UPLINK] VPS ga ulandi ({ROBOT_ID}) -> {RAW_VPS_URL}")
 
             async def ptz_video_task():
                 interval = 1.0 / max(1.0, PTZ_FPS)
@@ -245,37 +230,34 @@ async def run_uplink_session(ws_url: str):
                         await asyncio.sleep(wait)
 
             async def telemetry_task():
-                interval = 1.0 / max(1.0, LIDAR_HZ)
-                last_meta = 0.0
+                interval = 1.0 / max(1.0, TELEM_HZ)
                 last_presets = 0.0
-                cached_webcam = {}
+                last_cfg = 0.0
                 cached_ptz = {}
-                cached_esp32 = {}
+                cached_cfg = {}
                 while True:
                     t0 = time.monotonic()
                     now = time.monotonic()
-                    lidar = None
+                    brain_status = {}
                     try:
-                        r = await http.get(f"{LOCAL_HUB_URL}/api/lidar", timeout=1.0)
-                        if r.status_code == 200:
-                            lidar = r.json()
+                        rs = await http.get(f"{LOCAL_HUB_URL}/api/status", timeout=1.0)
+                        if rs.status_code == 200:
+                            brain_status = rs.json()
+                    except Exception:
+                        pass
+                    try:
+                        rp = await http.get(f"{LOCAL_PTZ_URL}/camera/status", timeout=1.0)
+                        if rp.status_code == 200:
+                            cached_ptz = rp.json()
                     except Exception:
                         pass
 
-                    if now - last_meta >= 2.0:
-                        last_meta = now
+                    if now - last_cfg >= 2.0:
+                        last_cfg = now
                         try:
-                            rs = await http.get(f"{LOCAL_HUB_URL}/api/status", timeout=1.0)
-                            if rs.status_code == 200:
-                                j = rs.json()
-                                cached_webcam = j.get("webcam") or {}
-                                cached_esp32 = j.get("esp32") or {}
-                        except Exception:
-                            pass
-                        try:
-                            rp = await http.get(f"{LOCAL_PTZ_URL}/camera/status", timeout=1.0)
-                            if rp.status_code == 200:
-                                cached_ptz = rp.json()
+                            rc = await http.get(f"{LOCAL_HUB_URL}/api/pi/config", timeout=1.5)
+                            if rc.status_code == 200:
+                                cached_cfg = rc.json()
                         except Exception:
                             pass
 
@@ -290,10 +272,14 @@ async def run_uplink_session(ws_url: str):
 
                     payload = {
                         "type": "telemetry",
-                        "lidar": lidar,
-                        "webcam": cached_webcam,
                         "ptz": cached_ptz,
-                        "esp32": cached_esp32,
+                        "esp32": brain_status.get("esp32") or {},
+                        "watchdog": brain_status.get("watchdog") or {},
+                        "remote": brain_status.get("remote") or {},
+                        "mode": brain_status.get("mode", "MANUAL"),
+                        "strobe": bool(brain_status.get("strobe", False)),
+                        "siren": bool(brain_status.get("siren", False)),
+                        "pi_config": cached_cfg,
                     }
                     await safe_send(ws, json.dumps(payload, separators=(",", ":")))
 
@@ -312,7 +298,6 @@ async def run_uplink_session(ws_url: str):
                             pass
 
             tasks = [
-                asyncio.create_task(webcam_task()),
                 asyncio.create_task(ptz_video_task()),
                 asyncio.create_task(telemetry_task()),
                 asyncio.create_task(command_recv_task()),
@@ -335,14 +320,12 @@ async def run_uplink_session(ws_url: str):
 async def main():
     ws_url = build_ws_url(RAW_VPS_URL)
     if not ws_url:
-        print("[-] QALQON_VPS_URL kiritilmagan! /etc/qalqon/vps.env ni sozlang.")
-        print("    Misol: sudo bash raspberry_pi/setup_vps_uplink.sh https://sizning-domeningiz.uz MAXFIY_TOKEN")
+        print("[-] QALQON_VPS_URL kiritilmagan! /etc/qalqon/vps.env yoki pi_config.json ni sozlang.")
         sys.exit(1)
 
     print("=" * 65)
-    print(f"🛡️  QALQON PI 5 -> VPS CLOUD UPLINK ({ROBOT_ID})")
-    print(f"🌐  VPS Manzil:   {RAW_VPS_URL}")
-    print(f"📷  Webcam FPS:   {WEBCAM_FPS} | PTZ FPS: {PTZ_FPS} (max {PTZ_MAX_WIDTH}px)")
+    print(f"QALQON PI 5 -> VPS CLOUD UPLINK ({ROBOT_ID})")
+    print(f"VPS Manzil: {RAW_VPS_URL} | PTZ FPS: {PTZ_FPS} (max {PTZ_MAX_WIDTH}px)")
     print("=" * 65)
 
     backoff = 1.5
@@ -351,7 +334,7 @@ async def main():
             await run_uplink_session(ws_url)
             backoff = 1.5
         except Exception as e:
-            print(f"[UPLINK] ⚠️ Aloqa uzildi ({e}). {backoff:.1f}s dan keyin qayta ulaniladi...")
+            print(f"[UPLINK] Aloqa uzildi ({e}). {backoff:.1f}s dan keyin qayta ulaniladi...")
             await asyncio.sleep(backoff)
             backoff = min(6.0, backoff * 1.4)
 

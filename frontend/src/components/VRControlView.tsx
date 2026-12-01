@@ -12,7 +12,6 @@ import {
   Link,
   LogOut,
   OctagonAlert,
-  Radar,
   RefreshCw,
   Shield,
   Volume2,
@@ -22,8 +21,6 @@ import {
 import { useRobot } from '../context/RobotContext';
 import { ptzCameraService, CAMERA_ROTATED_180, type PtzCameraStatus } from '../services/ptzCameraService';
 import { lensHub } from '../services/lensHub';
-import { faceCameraSettings, type PiWebcamStatus } from '../services/faceCameraSettings';
-import { lidarSerialService, type LidarObstacleInfo } from '../services/lidarSerialService';
 import { tacticalAudio } from '../services/audioService';
 
 // ---------------------------------------------------------------------------
@@ -67,12 +64,11 @@ declare global {
   }
 }
 
-export type VrCamMode = 'panorama' | 'ptz' | 'frontal' | 'right' | 'left';
+export type VrCamMode = 'panorama' | 'ptz' | 'right' | 'left';
 
 const VR_CAM_MODES: { id: VrCamMode; label: string; short: string }[] = [
   { id: 'panorama', label: '3-Linza 180° Panorama', short: 'PANORAMA' },
   { id: 'ptz', label: 'PTZ Markaziy Kamera', short: 'PTZ' },
-  { id: 'frontal', label: 'Frontal USB Kamera', short: 'FRONTAL' },
   { id: 'right', label: "O'ng Linza", short: "O'NG" },
   { id: 'left', label: 'Chap Linza', short: 'CHAP' },
 ];
@@ -200,9 +196,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
   }, [camMode]);
 
   const [ptzStatus, setPtzStatus] = useState<PtzCameraStatus>(() => ptzCameraService.getStatus());
-  const [webcamStatus, setWebcamStatus] = useState<PiWebcamStatus>({ reachable: false, connected: false });
-  const [webcamNonce, setWebcamNonce] = useState(0);
-  const [lidarObs, setLidarObs] = useState<LidarObstacleInfo>(() => lidarSerialService.getObstacleInfo());
 
   const [xrSupported, setXrSupported] = useState<boolean>(false);
   const [xrChecking, setXrChecking] = useState<boolean>(true);
@@ -224,51 +217,23 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
   const ptzVecRef = useRef({ x: 0, y: 0 });
   const speedRef = useRef(speedLevel);
   const espStatusRef = useRef({ connected: esp32Connected, text: esp32Status });
-  const lidarObsRef = useRef(lidarObs);
   useEffect(() => {
     speedRef.current = speedLevel;
   }, [speedLevel]);
   useEffect(() => {
     espStatusRef.current = { connected: esp32Connected, text: esp32Status };
   }, [esp32Connected, esp32Status]);
-  useEffect(() => {
-    lidarObsRef.current = lidarObs;
-  }, [lidarObs]);
 
   // Video elementlari & kanvaslar
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const frontalImgRef = useRef<HTMLImageElement | null>(null);
   const xrSessionRef = useRef<XRSessionLike | null>(null);
 
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-  const frontalUrl = faceCameraSettings.piWebcamStreamUrl(webcamNonce);
 
-  // PTZ 3-linza va Frontal kamera statuslariga obuna
+  // PTZ 3-linza statusiga obuna
   useEffect(() => ptzCameraService.subscribe(setPtzStatus), []);
   useEffect(() => lensHub.acquire(), []);
-
-  useEffect(() => {
-    let active = true;
-    const poll = async () => {
-      const st = await faceCameraSettings.checkPiWebcam();
-      if (active) setWebcamStatus(st);
-    };
-    void poll();
-    const t = window.setInterval(() => void poll(), 4000);
-    return () => {
-      active = false;
-      window.clearInterval(t);
-    };
-  }, []);
-
-  // LiDAR to'siq masofalarini kuzatish
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setLidarObs({ ...lidarSerialService.getObstacleInfo() });
-    }, 200);
-    return () => window.clearInterval(t);
-  }, []);
 
   // Meta Quest 2 WebXR qo'llab-quvvatlashini tekshirish
   useEffect(() => {
@@ -302,22 +267,8 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     const videoH = Math.max(100, videoBottom - videoTop);
     let hasVideo = false;
 
-    if (mode === 'frontal') {
-      const img = frontalImgRef.current;
-      if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-        const scale = Math.min(w / img.naturalWidth, videoH / img.naturalHeight);
-        const dw = img.naturalWidth * scale;
-        const dh = img.naturalHeight * scale;
-        try {
-          ctx.drawImage(img, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
-          hasVideo = true;
-        } catch {
-          /* CORS yoki yuklanmagan */
-        }
-      }
-    } else {
-      const frame = lensHub.current();
-      if (frame) {
+    const frame = lensHub.current();
+    if (frame) {
         const lenses = Math.max(1, Math.round((frame.height * 16) / (frame.width * 9)));
         const sw = frame.width;
         const sh = frame.height / lenses;
@@ -372,23 +323,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           }
         }
       }
-    }
-
-    if (!hasVideo) {
-      // 3-linzali PTZ topilmasa, mavjud USB frontal veb-kameraga avtomatik o'tish (Black screen bo'lib qolmasligi uchun)
-      const img = frontalImgRef.current;
-      if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-        const scale = Math.min(w / img.naturalWidth, videoH / img.naturalHeight);
-        const dw = img.naturalWidth * scale;
-        const dh = img.naturalHeight * scale;
-        try {
-          ctx.drawImage(img, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
-          hasVideo = true;
-        } catch {
-          /* yuklanmagan */
-        }
-      }
-    }
 
     if (!hasVideo) {
       ctx.fillStyle = '#0b1222';
@@ -399,7 +333,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
       ctx.fillText('KAMERA SIGNALI KUTILMOQDA...', w / 2, videoTop + videoH / 2 - 10);
       ctx.fillStyle = '#94a3b8';
       ctx.font = '14px monospace';
-      ctx.fillText('Raspberry Pi 5 VPS ga ulanganini va kameralar yoqilganini tekshiring', w / 2, videoTop + videoH / 2 + 20);
+      ctx.fillText('Raspberry Pi 5 VPS ga ulanganini va PTZ kamera yoqilganini tekshiring', w / 2, videoTop + videoH / 2 + 20);
       ctx.textAlign = 'left';
     }
 
@@ -429,7 +363,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     ctx.stroke();
 
     const esp = espStatusRef.current;
-    const obs = lidarObsRef.current;
     const modeLabel = VR_CAM_MODES.find((m) => m.id === mode)?.label ?? mode.toUpperCase();
 
     ctx.fillStyle = '#22d3ee';
@@ -440,20 +373,8 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     ctx.font = 'bold 14px monospace';
     ctx.fillText(`ROBOT: ${esp.connected ? esp.text : 'OFLAYN'}`, w * 0.48, 28);
 
-    const frontTxt = obs.frontCm < 500 ? `${obs.frontCm} sm` : 'OCHIQ';
-    ctx.fillStyle = obs.isBlocked ? '#fb7185' : '#38bdf8';
-    ctx.fillText(`LIDAR OLD: ${frontTxt}  |  TEZLIK: ${speedRef.current} (${speedRef.current === 1 ? '50%' : speedRef.current === 2 ? '75%' : '100%'})`, w * 0.72, 28);
-
-    // LiDAR To'siq ogohlantirish banneri (VR ichida aniq ko'rinadi!)
-    if (obs.isBlocked) {
-      ctx.fillStyle = 'rgba(225, 29, 72, 0.85)';
-      ctx.fillRect(w / 2 - 210, videoTop + 16, 420, 38);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 18px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`⚠ TO'SIQ ANIQLANDI: ${obs.frontCm} SM ⚠`, w / 2, videoTop + 41);
-      ctx.textAlign = 'left';
-    }
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText(`TEZLIK: ${speedRef.current} (${speedRef.current === 1 ? '50%' : speedRef.current === 2 ? '75%' : '100%'})`, w * 0.76, 28);
 
     // PASTKI HUD PANELI (Quest 2 tugmalar yo'riqnomasi + Jonli vektorlar)
     ctx.fillStyle = 'rgba(5, 10, 20, 0.92)';
@@ -1082,18 +1003,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-[#050811] text-slate-100 overflow-hidden select-none font-sans">
-      {/* Yashirin Frontal USB MJPEG <img> (kanvas & WebXR teksturasi uchun same-origin) */}
-      {frontalUrl && (
-        <img
-          ref={frontalImgRef}
-          src={frontalUrl}
-          crossOrigin="anonymous"
-          alt="Frontal USB"
-          onError={() => window.setTimeout(() => setWebcamNonce((n) => n + 1), 3000)}
-          className="hidden"
-        />
-      )}
-
       {/* YUQORI BAR: Holat + Meta Quest 2 WebXR Tugmasi + Chiqish */}
       <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#0a1020] border-b border-cyan-500/30">
         <div className="flex items-center gap-2.5">
@@ -1114,13 +1023,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
               </span>
               <span className={ptzStatus.video ? 'text-emerald-400' : 'text-amber-400'}>
                 PTZ: {ptzStatus.video ? 'JONLI' : 'KUTILMOQDA'}
-              </span>
-              <span className={webcamStatus.connected ? 'text-emerald-400' : 'text-amber-400'}>
-                USB: {webcamStatus.connected ? 'JONLI' : 'KUTILMOQDA'}
-              </span>
-              <span className={lidarObs.isBlocked ? 'text-rose-400 font-bold' : 'text-cyan-300'}>
-                <Radar className="w-3 h-3 inline mr-0.5" />
-                {lidarObs.frontCm < 500 ? `${lidarObs.frontCm} sm` : 'OCHIQ'}
               </span>
             </div>
           </div>
@@ -1267,7 +1169,6 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           <button
             type="button"
             onClick={() => {
-              setWebcamNonce((n) => n + 1);
               void ptzCameraService.refresh();
             }}
             className="p-1 rounded bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"

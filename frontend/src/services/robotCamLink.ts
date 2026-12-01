@@ -16,7 +16,6 @@
 import { camChannel, camLinkSettings, type CamChannel } from './camLinkSettings';
 import { loadMqtt, MQTT_BROKER_URL } from './mqttLoader';
 import { navigationService, type NavState } from './navigationService';
-import { headingService } from './headingService';
 import { autopilotService, type AutopilotState, type AutopilotWaypoint } from './autopilotService';
 import { startPtzRelay } from './ptzRelay';
 
@@ -112,8 +111,7 @@ const navToWire = (s: NavState): RobotTelemetry['nav'] | undefined =>
         lon: +s.lon.toFixed(7),
         speed: s.speed,
         heading: Math.round(s.heading * 10) / 10,
-        // Burilish tezligi (°/s): operator xabarlar orasida yo'nalishni oldindan hisoblaydi (kechikish va sakrash bo'lmasin)
-        hr: Math.round((headingService.getState()?.rate ?? 0) * 10) / 10,
+        hr: 0,
         hsrc: s.headingSource,
         psrc: s.positionSource,
         acc: s.accuracy,

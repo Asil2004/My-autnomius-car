@@ -14,23 +14,37 @@ import {
   PenLine,
   Check,
   Undo2,
-  Sliders,
   Play,
   RotateCcw,
   Download,
   FileText,
   Globe,
-  X,
-  Radar,
-  AlertTriangle
+  X
 } from 'lucide-react';
-import { GyroCalibrationModal } from './GyroCalibrationModal';
 import { useRobot } from '../context/RobotContext';
-import { headingService, SmoothAngle, type HeadingSource } from '../services/headingService';
 import { navigationService, type NavState } from '../services/navigationService';
 import { camLinkSettings } from '../services/camLinkSettings';
 import { fleetWatcher, selectedRobotStore, type FleetState } from '../services/robotCamLink';
-import { lidarSerialService, type LidarObstacleInfo } from '../services/lidarSerialService';
+
+class SmoothAngle {
+  private deg = 0;
+  private hasInit = false;
+  private speedDegPerSec: number;
+  constructor(speedDegPerSec = 120) {
+    this.speedDegPerSec = speedDegPerSec;
+  }
+  step(targetDeg: number, dtMs: number): number {
+    if (!this.hasInit) {
+      this.deg = targetDeg;
+      this.hasInit = true;
+      return this.deg;
+    }
+    const diff = ((((targetDeg - this.deg + 540) % 360) + 360) % 360) - 180;
+    const maxStep = (this.speedDegPerSec * Math.max(0, dtMs)) / 1000;
+    this.deg += Math.abs(diff) <= maxStep ? diff : Math.sign(diff) * maxStep;
+    return this.deg;
+  }
+}
 
 // Default center: Navoiy street (Opposite Qizilqum 13 & Navoiy City)
 const NAVOI_CENTER: [number, number] = [40.09985, 65.36835];
@@ -80,7 +94,7 @@ interface Waypoint {
 }
 
 export const GoogleMapsPatrolView: React.FC = () => {
-  const { gps, startRealGPS, setActiveTab, cameraObstacle, setPatrolMode } = useRobot();
+  const { gps, startRealGPS, setPatrolMode } = useRobot();
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -115,33 +129,12 @@ export const GoogleMapsPatrolView: React.FC = () => {
   // ---------------------------------------------------------------------------
   const fallbackHeadingRef = useRef(135);
   const headingVectorRef = useRef<L.Polyline | null>(null);
-  const [headingInfo, setHeadingInfo] = useState<{ heading: number; source: HeadingSource; rate: number }>({
+  const [headingInfo, setHeadingInfo] = useState<{ heading: number; source: 'course' | 'none' }>({
     heading: 135,
-    source: 'none',
-    rate: 0
+    source: 'none'
   });
-  const [showGyroModal, setShowGyroModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-
-  // Jonli LiDAR to'siq ma'lumotlari (xarita ustida ko'rsatish uchun)
-  const [lidarInfo, setLidarInfo] = useState<LidarObstacleInfo>(() => lidarSerialService.getObstacleInfo());
-  const [lidarConnected, setLidarConnected] = useState<boolean>(() => lidarSerialService.isOpen());
-  const lidarInfoRef = useRef<LidarObstacleInfo>(lidarInfo);
-  lidarInfoRef.current = lidarInfo;
-  useEffect(() => {
-    const syncLidar = () => {
-      const info = lidarSerialService.getObstacleInfo();
-      setLidarInfo({ ...info });
-      setLidarConnected(lidarSerialService.isOpen() || (Date.now() - info.lastUpdated < 2500));
-    };
-    const unsub = lidarSerialService.subscribeFrame(syncLidar);
-    const t = window.setInterval(syncLidar, 500);
-    return () => {
-      unsub();
-      clearInterval(t);
-    };
-  }, []);
 
   // Xarita birinchi marta yuklanganda planshet/qurilma GPS koordinatasiga avtomatik markazlashtirish
   const hasAutoCenteredRef = useRef(false);
@@ -162,9 +155,8 @@ export const GoogleMapsPatrolView: React.FC = () => {
     fallbackHeadingRef.current = heading;
   }, []);
 
-  // Har kadrda: maqsad burchak (giroskop yoki zaxira) -> silliq o'ralmagan burchak -> marker va yo'nalish vektori
+  // Har kadrda: maqsad burchak -> silliq o'ralmagan burchak -> marker va yo'nalish vektori
   useEffect(() => {
-    const unsub = headingService.subscribe(() => {});
     const smooth = new SmoothAngle(120);
     let raf = 0;
     let last = performance.now();
@@ -172,12 +164,8 @@ export const GoogleMapsPatrolView: React.FC = () => {
     const frame = (now: number) => {
       const dt = now - last;
       last = now;
-      // Operatorda yoki xarita simulyatsiya patrulida yo'nalish chiziq/telemetriyadan olinadi
-      const gyro = (remoteHeadingRef.current || isPatrollingRef.current) ? null : headingService.getState();
-      let target = gyro ? gyro.heading : fallbackHeadingRef.current;
-      // Operator: robotdan yo'nalish 5 marta/s keladi. Oraliqda robotning burilish tezligi bo'yicha oldindan
-      // hisoblanadi (0.4 s gacha): belgi sakramasdan, kechikmasdan robot bilan birga aylanadi
-      if (!gyro && remoteHeadingRef.current && remoteRateRef.current.at) {
+      let target = fallbackHeadingRef.current;
+      if (remoteHeadingRef.current && remoteRateRef.current.at) {
         const ahead = Math.min(0.4, Math.max(0, (now - remoteRateRef.current.at) / 1000));
         target += remoteRateRef.current.rate * ahead;
       }
@@ -186,7 +174,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
       const svgElem = document.getElementById('react-robot-marker-svg');
       if (svgElem) svgElem.style.transform = `rotate(${shown.toFixed(2)}deg)`;
 
-      // Harakat yo'nalishi vektori: robotdan oldinga ~14 m, ko'rsatilgan burchak bo'yicha
       const map = mapRef.current;
       const marker = robotMarkerRef.current;
       if (map && marker) {
@@ -198,7 +185,7 @@ export const GoogleMapsPatrolView: React.FC = () => {
         const tip: L.LatLngExpression = [p.lat + dLat, p.lng + dLon];
         if (!headingVectorRef.current) {
           headingVectorRef.current = L.polyline([p, tip], {
-            color: gyro ? '#facc15' : '#00e5ff',
+            color: '#00e5ff',
             weight: 3,
             opacity: 0.9,
             dashArray: '6 6',
@@ -206,17 +193,15 @@ export const GoogleMapsPatrolView: React.FC = () => {
           }).addTo(map);
         } else {
           headingVectorRef.current.setLatLngs([p, tip]);
-          headingVectorRef.current.setStyle({ color: gyro ? '#facc15' : '#00e5ff' });
         }
       }
 
-      // Panel raqamlari 5 marta/s yangilanadi (har kadrda React qayta chizilmasin)
       if (now - lastUi > 200) {
         lastUi = now;
         const h = ((shown % 360) + 360) % 360;
         setHeadingInfo((prev) => {
-          const next = { heading: Math.round(h), source: gyro?.source ?? 'none', rate: Math.round(gyro?.rate ?? 0) };
-          return prev.heading === next.heading && prev.source === next.source && prev.rate === next.rate ? prev : next;
+          const next = { heading: Math.round(h), source: (fallbackHeadingRef.current ? 'course' : 'none') as 'course' | 'none' };
+          return prev.heading === next.heading && prev.source === next.source ? prev : next;
         });
       }
       raf = requestAnimationFrame(frame);
@@ -224,7 +209,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
-      unsub();
       headingVectorRef.current?.remove();
       headingVectorRef.current = null;
     };
@@ -737,19 +721,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
         return;
       }
 
-      // Haqiqiy LiDAR ulangan bo'lsa va oldinda to'siq ko'rsa -> vizual harakatni ham xavfsiz pauza qiladi
-      const l = lidarInfoRef.current;
-      const isLidarFresh = Date.now() - l.lastUpdated < 2500;
-      if (isLidarFresh && l.isBlocked) {
-        simRef.current.pausedByLidar = true;
-        setRoutingStatus(`🛑 LiDAR To'siq (${l.frontCm} sm) — Yo'l ochilishi kutilmoqda`);
-        setTelemetry(prev => (prev.speed === 0 ? prev : { ...prev, speed: 0 }));
-        return;
-      }
-      if (simRef.current.pausedByLidar) {
-        simRef.current.pausedByLidar = false;
-      }
-
       const s = simRef.current;
       const target = pts[Math.max(0, Math.min(pts.length - 1, s.idx))];
       const dist = distanceM(s.lat, s.lon, target[0], target[1]);
@@ -987,28 +958,6 @@ export const GoogleMapsPatrolView: React.FC = () => {
               {gps.isReal ? `PLANSHET GPS: ±${Math.round(gps.accuracy || 10)}m` : 'GPS QIDIRILMOQDA'}
             </span>
           </div>
-          {/* Live LiDAR indicator */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('telemetry')}
-            className={`flex items-center gap-1.5 ml-1 pl-2 border-l border-tactical-700 text-[11px] font-mono font-bold transition-all ${
-              lidarConnected
-                ? (lidarInfo.isBlocked ? 'text-rose-400 animate-pulse' : 'text-emerald-400')
-                : 'text-slate-400 hover:text-police-cyan'
-            }`}
-            title="360° LiDAR Radar bo'limini ochish"
-          >
-            {lidarConnected && lidarInfo.isBlocked ? (
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-            ) : (
-              <Radar className={`w-3.5 h-3.5 ${lidarConnected ? 'text-emerald-400 animate-spin' : 'text-slate-400'}`} />
-            )}
-            <span>
-              {lidarConnected
-                ? (lidarInfo.isBlocked ? `LiDAR TO'SIQ: ${lidarInfo.frontCm} sm` : `LiDAR: ${lidarInfo.frontCm >= 500 ? 'OCHIQ' : `${lidarInfo.frontCm} sm`}`)
-                : 'LiDAR: ULANMAGAN'}
-            </span>
-          </button>
         </div>
 
         {/* Quick Map Layer Toggles & Export */}
@@ -1239,11 +1188,11 @@ export const GoogleMapsPatrolView: React.FC = () => {
               )}
             </div>
 
-            {/* 2. HAQIQIY GPS + LIDAR AVTOPILOT */}
+          {/* 2. HAQIQIY GPS AVTOPILOT (5.2) */}
             {!isOperator && (
               <div className="border border-emerald-500/40 bg-emerald-950/30 rounded-lg p-2 flex flex-col gap-1.5">
                 <div className="text-[10px] font-mono font-bold text-emerald-300 uppercase tracking-wider flex items-center justify-between">
-                  <span>2. Haqiqiy Avtopilot (ESP32 + LiDAR)</span>
+                  <span>2. GPS Avtopilot (ESP32)</span>
                   <span className={ap.active ? 'text-emerald-400' : ap.phase === 'arrived' ? 'text-sky-300' : ap.phase === 'failed' ? 'text-rose-400' : 'text-slate-400'}>
                     {ap.active ? `${ap.routeDir === 1 ? '➡️' : '⬅️'} ${ap.command}` : ap.phase === 'arrived' ? 'YETDI' : ap.phase === 'failed' ? "TO'XTADI" : "O'CHIQ"}
                   </span>
@@ -1294,35 +1243,11 @@ export const GoogleMapsPatrolView: React.FC = () => {
           <div className="text-[10px] font-mono font-bold text-police-cyan uppercase tracking-wider flex items-center justify-between">
             <span className="flex items-center gap-1">
               <Radio className="w-3 h-3 text-police-cyan animate-pulse" />
-              Jonli GPS &amp; Sensor Telemetriyasi
+              Jonli GPS Telemetriyasi
             </span>
           </div>
 
-          {/* YOLOv8 va Logitech 720p To'siqlar Ko'rsatkichi */}
-          <div className="p-2 rounded bg-tactical-900 border border-tactical-700/70 flex flex-col gap-1 text-[11px] font-mono">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-bold flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-police-cyan"></span>
-                Logitech 720p / YOLOv8:
-              </span>
-              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                cameraObstacle.isBlocked ? 'bg-rose-950 text-rose-300 border border-rose-500 animate-pulse' : 'bg-emerald-950 text-emerald-300 border border-emerald-500'
-              }`}>
-                {cameraObstacle.isBlocked ? 'TO`SIQ!' : 'YO`L OCHIQ'}
-              </span>
-            </div>
-            <div className="text-slate-300 text-[10px] flex items-center justify-between">
-              <span>Status: <b className="text-amber-300">{cameraObstacle.label || "Ochiq"}</b></span>
-              {cameraObstacle.distanceCm < 900 && (
-                <span>Masofa: <b className="text-police-cyan">{(cameraObstacle.distanceCm / 100).toFixed(1)}m</b></span>
-              )}
-            </div>
-            <div className="text-[9px] text-slate-400">
-              Klasslar: Odam, Hayvon, Beton To'siq, Ariq / Chuqurlik
-            </div>
-          </div>
-
-                    <div className="bg-tactical-900/90 border border-tactical-700/60 p-1.5 rounded flex items-center justify-between text-xs font-mono mb-1">
+          <div className="bg-tactical-900/90 border border-tactical-700/60 p-1.5 rounded flex items-center justify-between text-xs font-mono mb-1">
             <div className="flex items-center space-x-1.5">
               <span className={`w-2 h-2 rounded-full ${gps.isReal ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`}></span>
               <span className="text-[10px] text-slate-300">
@@ -1351,7 +1276,7 @@ export const GoogleMapsPatrolView: React.FC = () => {
             >
               <span className="font-bold">
                 {nav.positionSource === 'gps'
-                  ? 'GPS + giroskop'
+                  ? 'GPS Faol'
                   : nav.positionSource === 'dead-reckoning'
                   ? `GPS yo'q ${Math.round(nav.gpsAgeMs / 1000)} s: hisoblangan`
                   : "GPS uzoq vaqt yo'q: joylashuv eskirgan"}
@@ -1372,33 +1297,14 @@ export const GoogleMapsPatrolView: React.FC = () => {
 
             <div className="bg-tactical-900/90 border-l-2 border-amber-500 p-2 rounded">
               <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                <Compass className="w-3 h-3" /> Giroskop (Heading)
+                <Compass className="w-3 h-3" /> Yo'nalish (GPS Kurs)
               </div>
               <div className="font-bold text-amber-400 flex items-baseline gap-1.5" data-heading-value>
                 {headingInfo.heading}°
-                {headingInfo.source !== 'none' && Math.abs(headingInfo.rate) >= 2 && (
-                  <span className="text-[10px] font-normal text-slate-400">
-                    {headingInfo.rate > 0 ? '↻' : '↺'} {Math.abs(headingInfo.rate)}°/s
-                  </span>
-                )}
               </div>
-              <div className="flex items-center justify-between text-[10px] mt-1 text-slate-300 bg-tactical-950/80 px-2 py-1 rounded border border-tactical-800" data-heading-source>
-                <span className="flex items-center gap-1 font-sans">
-                  🧭 <span className="font-semibold text-police-cyan">Planshet giroskopi</span>
-                </span>
-                <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${headingInfo.source === 'device' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'}`}>
-                  {headingInfo.source === 'device' ? 'FAOL' : 'KUTILMOQDA'}
-                </span>
+              <div className="text-[9px] text-slate-400 mt-1">
+                {headingInfo.source === 'course' ? 'GPS harakati bo‘yicha' : 'Harakat kutilmoqda'}
               </div>
-
-              <button
-                onClick={() => setShowGyroModal(true)}
-                className="mt-1.5 w-full py-1 px-2 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-300 font-bold text-[10px] flex items-center justify-center gap-1.5 shadow transition-all active:scale-95"
-                title="Planshet giroskop va kompasini kalibrlash oynasini ochish"
-              >
-                <Sliders className="w-3 h-3 text-amber-400" />
-                <span>⚙️ Giroskopni Kalibrlash</span>
-              </button>
             </div>
 
             <div className="bg-tactical-900/90 border-l-2 border-emerald-500 p-2 rounded">
@@ -1417,13 +1323,9 @@ export const GoogleMapsPatrolView: React.FC = () => {
           <ul className="list-disc list-inside space-y-0.5">
             <li>"Marshrut chizish" tugmasini bosib, xaritada nuqtalarni ketma-ket bosing, so'ng "Chizishni tugatish".</li>
             <li>"Borib-Qaytish" yoqilgan bo'lsa, robot oxirgi nuqtaga yetgach chizilgan chiziq bo'ylab boshiga qaytadi.</li>
-            <li>LiDAR ulangan bo'lsa, to'siq ko'rilganda avtotormoz ishlaydi va bo'sh tomondan aylanib o'tib yana chiziqqa qaytadi.</li>
           </ul>
         </div>
       </div>
-
-      {/* Planshet Giroskop va Kompasini Kalibrlash Modali */}
-      {showGyroModal && <GyroCalibrationModal onClose={() => setShowGyroModal(false)} />}
 
       {/* 📤 CHIZILGAN MARSHRUTNI EKSPORT QILISH MODALI */}
       {showExportModal && (

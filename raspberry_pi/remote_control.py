@@ -32,18 +32,15 @@ MOVE_CMDS = {"F", "B", "L", "R", "Q", "E"}
 ALL_CMDS = MOVE_CMDS | {"S", "U", "D"}
 # Ommaviy monitoring va video oqimlari (token talab qilinmaydi)
 PUBLIC_PATHS = {
-    "/", "/api/status", "/api/telemetry", "/api/health",
-    "/api/webcam/stream", "/api/webcam/status", "/stream.mjpg", "/video_feed",
-    "/camera/stream", "/camera/ptz/status", "/camera/ptz/move", "/camera/ptz/stop",
-    "/ws", "/cockpit", "/strobe", "/siren", "/openapi.json", "/docs", "/favicon.svg", "/shield.svg"
+    "/", "/robot", "/operator", "/hud", "/api/status", "/api/telemetry", "/api/health",
+    "/camera/stream", "/camera/status", "/camera/snapshot.jpg", "/camera/ptz/move", "/camera/ptz/stop",
+    "/ws", "/strobe", "/siren", "/openapi.json", "/docs", "/favicon.svg", "/shield.svg", "/icons.svg"
 }
 
-# Masofaviy admin kira oladigan yo'llar
 ADMIN_PATHS = {
-    "/cmd", "/api/telemetry", "/api/status", "/api/health",
-    "/api/webcam/stream", "/api/webcam/status", "/stream.mjpg", "/video_feed",
-    "/camera/stream", "/camera/ptz/status", "/camera/ptz/move", "/camera/ptz/stop",
-    "/api/remote/status", "/strobe", "/siren", "/openapi.json", "/api/esp32/cmd", "/api/esp32/joystick"
+    "/cmd", "/move", "/api/telemetry", "/api/status", "/api/health",
+    "/camera/stream", "/camera/status", "/camera/snapshot.jpg", "/camera/ptz/move", "/camera/ptz/stop",
+    "/api/remote/status", "/api/pi/config", "/strobe", "/siren", "/openapi.json", "/api/esp32/cmd", "/api/esp32/joystick", "/api/esp32/speed"
 }
 
 
@@ -218,7 +215,7 @@ class RemoteControl:
                 if request.method != "OPTIONS":
                     path = request.url.path
                     # Ommaviy monitoring, video oqimi va telemetriya har doim ochiq
-                    if path in PUBLIC_PATHS or path.startswith(("/assets", "/images", "/models", "/faces", "/camera")):
+                    if path in PUBLIC_PATHS or path.startswith(("/assets", "/images", "/camera")):
                         return await call_next(request)
 
                     # Agar token o'rnatilgan bo'lsa tekshiramiz

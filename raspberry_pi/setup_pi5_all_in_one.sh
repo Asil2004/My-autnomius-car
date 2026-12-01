@@ -1,90 +1,70 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# QALQON - RASPBERRY PI 5 BARCHA TIZIMLARNI O'RNATISH VA ISHGA TUSHIRISH
-# 1. LiDAR STL-19P & Frontal USB Vebkamera Hub (Port 8000)
-# 2. CP-159-1 PTZ Kamera Serveri (Port 8090)
+# QALQON - RASPBERRY PI 5 BARCHA TIZIMLARNI O'RNATISH VA 24/7 ISHGA TUSHIRISH
+# 1. QALQON Core Brain + Watchdog + Remote Config (Port 8000 / 8080)
+# 2. CP-159-1 PTZ Kamera Serveri (Port 8090) & VPS Uplink
 # ==============================================================================
 set -e
 
-# Joriy foydalanuvchi va repozitoriy katalogini avtomatik aniqlash
 ACTUAL_USER="${SUDO_USER:-$USER}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-echo "👤 Foydalanuvchi: $ACTUAL_USER"
-echo "📁 Loyiha manzili: $REPO_DIR"
+echo "Foydalanuvchi: $ACTUAL_USER"
+echo "Loyiha manzili: $REPO_DIR"
 
-echo "🚀 [1/5] Tizim paketlari yangilanmoqda va zarur kutubxonalar o'rnatilmoqda..."
+echo "[1/4] Tizim paketlari va kutubxonalar o'rnatilmoqda..."
 apt-get update
-apt-get install -y python3 python3-pip python3-venv git v4l-utils libgl1-mesa-glx libglib2.0-0 udev dnsmasq
+apt-get install -y python3 python3-pip python3-venv git v4l-utils libgl1-mesa-glx libglib2.0-0 dnsmasq
 
-# Ruxsatlarni berish
 usermod -aG dialout,video "$ACTUAL_USER" || true
 
-cd "$REPO_DIR"
+mkdir -p /etc/qalqon
+chown -R "$ACTUAL_USER:$ACTUAL_USER" /etc/qalqon
 
-echo "🐍 [2/5] Python Virtual Muhiti (venv) sozlanmoqda..."
+echo "[2/4] Python kutubxonalari o'rnatilmoqda..."
 if [ ! -d "$REPO_DIR/venv" ]; then
     sudo -u "$ACTUAL_USER" python3 -m venv "$REPO_DIR/venv"
 fi
-
 sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install --upgrade pip
-sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install fastapi uvicorn websockets pyserial requests opencv-python-headless python-dotenv httpx paho-mqtt
+sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install -r "$SCRIPT_DIR/requirements.txt"
+pip3 install --break-system-packages -r "$SCRIPT_DIR/requirements.txt" 2>/dev/null || true
 
-echo "🔌 [3/5] Udev qoidalari o'rnatilmoqda (LiDAR porti uchun)..."
-tee /etc/udev/rules.d/99-qalqon-devices.rules > /dev/null << 'EOF'
-# LiDAR CP2102 / CH340 / Silicon Labs
-SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="lidar", MODE="0666"
-EOF
-udevadm control --reload-rules && udevadm trigger
+echo "[3/4] qalqon-core.service (24/7 systemd) o'rnatilmoqda..."
+systemctl disable --now qalqon-hub qalqon-camera 2>/dev/null || true
+rm -f /etc/systemd/system/qalqon-hub.service /etc/systemd/system/qalqon-camera.service
 
-echo "⚙️ [4/5] Systemd servislarini o'rnatish..."
-
-# 1. QALQON HUB & LIDAR & WEBCAM SERVICE (Port 8000)
-tee /etc/systemd/system/qalqon-hub.service > /dev/null << EOF
+tee /etc/systemd/system/qalqon-core.service > /dev/null << EOF
 [Unit]
-Description=QALQON Brain, LiDAR STL-19P & USB Webcam Server
-After=network.target
+Description=QALQON — Autonomous Patrol Robot Core Brain Service
+After=network-online.target time-sync.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=$ACTUAL_USER
-WorkingDirectory=$REPO_DIR
-Environment="PATH=$REPO_DIR/venv/bin:/usr/local/bin:/usr/bin"
-ExecStart=$REPO_DIR/venv/bin/python3 $REPO_DIR/lidar_bridge_server.py
+WorkingDirectory=$SCRIPT_DIR
+ExecStartPre=/bin/bash -c "chmod 666 /dev/ttyACM* /dev/ttyUSB* /dev/video* 2>/dev/null || true"
+ExecStart=/bin/bash $SCRIPT_DIR/start_brain.sh
 Restart=always
 RestartSec=3
+StandardOutput=journal
+StandardError=journal
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/qalqon/remote.env
+EnvironmentFile=-/etc/qalqon/vps.env
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# 2. QALQON PTZ CAMERA SERVICE (Port 8090)
-tee /etc/systemd/system/qalqon-camera.service > /dev/null << EOF
-[Unit]
-Description=QALQON CP-159-1 PTZ Camera Server
-After=network.target
-
-[Service]
-Type=simple
-User=$ACTUAL_USER
-WorkingDirectory=$REPO_DIR/camera_server
-Environment="PATH=$REPO_DIR/venv/bin:/usr/local/bin:/usr/bin"
-ExecStart=$REPO_DIR/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8090
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-echo "🔥 [5/5] Servislarni faollashtirish va ishga tushirish..."
+echo "[4/4] Servis faollashtirilmoqda..."
 systemctl daemon-reload
-systemctl enable qalqon-hub qalqon-camera
-systemctl restart qalqon-hub qalqon-camera
+systemctl enable qalqon-core
+systemctl restart qalqon-core
 
 echo "======================================================================"
-echo "✅ BARCHA SERVISLAR RASPBERRY PI 5 DA ISHGA TUSHIRILDI!"
-echo "📡 1. LiDAR & Webcam & HUD: http://localhost:8000/#hud"
-echo "📹 2. PTZ Kamera:           http://localhost:8090/camera"
+echo "QALQON Core Raspberry Pi 5 da 24/7 ishga tushirildi!"
+echo "  Admin / HUD / VR: http://localhost:8000/#hud"
+echo "  PTZ Kamera:       http://localhost:8090/camera"
 echo "======================================================================"

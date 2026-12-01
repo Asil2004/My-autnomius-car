@@ -11,19 +11,19 @@ import {
   BatteryCharging,
   BatteryMedium,
   OctagonAlert,
-  LogOut,
+  ShieldCheck,
   Gamepad2,
   Glasses
 } from 'lucide-react';
 import { tacticalAudio, SIREN_TONE_NAMES, type SirenTone } from '../services/audioService';
 
 interface NavbarProps {
-  onLockScreen?: () => void;
   onOpenController?: () => void;
   onOpenVR?: () => void;
+  onOpenAdmin?: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onLockScreen, onOpenController, onOpenVR }) => {
+export const Navbar: React.FC<NavbarProps> = ({ onOpenController, onOpenVR, onOpenAdmin }) => {
   const {
     battery,
     strobeActive,
@@ -61,7 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onLockScreen, onOpenController, 
               <button
                 type="button"
                 onClick={() => camLinkSettings.set({ role: 'robot' })}
-                title="Robot Planshet rejimiga o'tish (GPS va Giroskop uzatish)"
+                title="Robot Planshet rejimiga o'tish (GPS va kamera uzatish)"
                 className="px-1.5 py-0.5 rounded bg-police-blue/20 hover:bg-police-blue/40 text-police-cyan border border-police-cyan/40 text-[10px] font-bold flex items-center gap-1 transition-all"
               >
                 <Radio className="w-2.5 h-2.5 text-police-cyan" />
@@ -75,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onLockScreen, onOpenController, 
                 className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition-all"
               >
                 <Radio className="w-2.5 h-2.5 text-amber-400" />
-                <span>🤖 ROBOT PLANSHET (GPS/IMU)</span>
+                <span>🤖 ROBOT PLANSHET (GPS/CAM)</span>
               </button>
             )}
           </div>
@@ -208,18 +208,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onLockScreen, onOpenController, 
           </button>
         )}
 
-        {/* Lock Screen / Return to 3D Robot Face View */}
-        {onLockScreen && (
+        {/* Admin Panel (#admin) */}
+        {onOpenAdmin && (
           <button
             onClick={() => {
               tacticalAudio.playClick();
-              onLockScreen();
+              onOpenAdmin();
             }}
-            title="Patrul Yuz Ekraniga Qaytish (Qulflash)"
+            title="Admin Panel (#admin) — Masofaviy boshqaruv va Pi 5 sozlamalari"
             className="px-2.5 py-1.5 rounded bg-police-blue/20 hover:bg-police-blue/40 border border-police-cyan/60 text-police-cyan font-mono text-xs flex items-center space-x-1 transition-all"
           >
-            <LogOut className="w-4 h-4" />
-            <span className="hidden md:inline">YUZ EKRANI</span>
+            <ShieldCheck className="w-4 h-4" />
+            <span className="hidden md:inline">ADMIN</span>
           </button>
         )}
       </div>

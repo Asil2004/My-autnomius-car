@@ -10,7 +10,11 @@ interface AdminLoginModalProps {
 /** Admin kirishi: Pi API manzili (Cloudflare Tunnel) va admin token. Token Pi tomonida tekshiriladi */
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onConnected }) => {
   const saved = loadRemoteConfig();
-  const [url, setUrl] = useState(saved.baseUrl);
+  const defaultOrigin =
+    typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !['5173', '4173'].includes(window.location.port)
+      ? window.location.origin
+      : '';
+  const [url, setUrl] = useState(saved.baseUrl || defaultOrigin);
   const [token, setToken] = useState(saved.token);
   const [remember, setRemember] = useState(!!saved.token);
   const [busy, setBusy] = useState(false);
