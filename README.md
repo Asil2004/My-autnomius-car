@@ -1,5 +1,7 @@
 # 🛡️ "QALQON" — IIV Avtonom Patrul va Jamoat Xavfsizligi Roboti
 
+> 🚀 **Raspberry Pi 5 ga yangi o'rnatish (24/7):** To'liq bosqichma-bosqich qo'llanma (PTZ kamera, ESP32, Bluetooth kalonka va Admin panel sozlamalari) 👉 **[PI5_ORNATISH_QOLLANMASI.md](./PI5_ORNATISH_QOLLANMASI.md)**
+
 ![Qalqon v1.0 Dizayn Posteri](docs/images/qalqon_v1_poster.jpg)
 
 > 📌 **Loyiha maqsadi:** Piyodalar yo‘laklari, istirohat bog‘lari, xiyobonlar va ta’lim maskanlarida jamoat tartibini saqlash, patrullik qilish, sariq taktil yo‘laklar bo‘ylab avtonom harakatlanish, to‘siqlarni chetlab o‘tish hamda **Meta Quest 2 VR** orqali masofadan (4G/5G va Wi-Fi orqali) to‘liq immersiv boshqarish.
