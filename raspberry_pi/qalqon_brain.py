@@ -21,7 +21,7 @@ import asyncio
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 try:
     import httpx
@@ -844,6 +844,46 @@ def root_ui():
     return HTMLResponse("<h1>QALQON Brain Core Faol</h1><p>index.html topilmadi.</p>")
 
 
+def ensure_ssl_cert() -> Tuple[Optional[str], Optional[str]]:
+    """Lokal HTTPS (:8443) uchun o'z-o'zidan imzolangan SSL sertifikat yaratadi (brauzer mikrofon/Ratsiya ruxsati uchun)."""
+    ssl_dir = Path(CURRENT_DIR) / "ssl"
+    cert_path = ssl_dir / "qalqon.crt"
+    key_path = ssl_dir / "qalqon.key"
+    try:
+        ssl_dir.mkdir(parents=True, exist_ok=True)
+        if cert_path.is_file() and key_path.is_file():
+            chk = subprocess.run(
+                ["openssl", "x509", "-in", str(cert_path), "-noout", "-text"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if chk.returncode == 0 and PRIMARY_IP in (chk.stdout or ""):
+                return str(cert_path), str(key_path)
+
+        san_entries = ["DNS:localhost", "DNS:cail.local", "IP:127.0.0.1"]
+        for ip in LOCAL_IPS:
+            entry = f"IP:{ip}"
+            if entry not in san_entries:
+                san_entries.append(entry)
+        subprocess.run(
+            [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-days", "3650", "-subj", "/CN=QALQON-Pi5",
+                "-addext", f"subjectAltName={','.join(san_entries)}",
+                "-keyout", str(key_path), "-out", str(cert_path),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+        return str(cert_path), str(key_path)
+    except Exception as e:
+        print(f"[SSL] Sertifikat yaratishda xato: {e}")
+        return None, None
+
+
 def free_port(port: int):
     if os.name != "posix":
         return
@@ -853,12 +893,19 @@ def free_port(port: int):
         pass
 
 
-def run_server_on_port(port: int):
+def run_server_on_port(
+    port: int,
+    ssl_certfile: Optional[str] = None,
+    ssl_keyfile: Optional[str] = None,
+):
     free_port(port)
     time.sleep(0.2)
+    ssl_kwargs: Dict[str, Any] = {}
+    if ssl_certfile and ssl_keyfile:
+        ssl_kwargs = {"ssl_certfile": ssl_certfile, "ssl_keyfile": ssl_keyfile}
     for _ in range(3):
         try:
-            config = uvicorn.Config(app=app, host="0.0.0.0", port=port, log_level="warning")
+            config = uvicorn.Config(app=app, host="0.0.0.0", port=port, log_level="warning", **ssl_kwargs)
             uvicorn.Server(config).run()
             break
         except Exception as e:
@@ -871,8 +918,13 @@ def run_server_on_port(port: int):
 
 
 if __name__ == "__main__":
+    cert_file, key_file = ensure_ssl_cert()
     print("=" * 65)
     print(f"QALQON BRAIN CORE ({pi_config.get('robot_id', 'QALQON-01')}) -> http://{PRIMARY_IP}:8000")
+    if cert_file and key_file:
+        print(f"QALQON HTTPS (Ratsiya/Mikrofon) -> https://{PRIMARY_IP}:8443")
     print("=" * 65)
     threading.Thread(target=run_server_on_port, args=(8080,), daemon=True).start()
+    if cert_file and key_file:
+        threading.Thread(target=run_server_on_port, args=(8443, cert_file, key_file), daemon=True).start()
     run_server_on_port(8000)

@@ -37,3 +37,4 @@ raspberry_pi/vps.env
 raspberry_pi/remote.env
 raspberry_pi/ota_history.json
 raspberry_pi/logs/
+raspberry_pi/ssl/

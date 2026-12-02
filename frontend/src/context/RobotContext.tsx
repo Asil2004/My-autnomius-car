@@ -290,8 +290,10 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const savedGw = localStorage.getItem('qalqon_gateway_url');
       if (savedGw && savedGw.trim().startsWith('http')) {
         const cleanGw = savedGw.trim().replace(/\/+$/, '');
-        ptzCameraService.setBase(`${cleanGw}/camera`);
-        return cleanGw;
+        if (!(protocol === 'https:' && cleanGw.startsWith('http://'))) {
+          ptzCameraService.setBase(`${cleanGw}/camera`);
+          return cleanGw;
+        }
       }
       const savedIp = localStorage.getItem('qalqon_pi_ip');
       if (savedIp && savedIp.trim() && !protocol.startsWith('https')) {

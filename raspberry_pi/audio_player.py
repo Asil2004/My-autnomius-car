@@ -411,7 +411,8 @@ class PiAudioPlayer:
                     os.close(fd_w)
                     decoded = False
                     for af_args in (
-                        ["-af", "highpass=f=420,lowpass=f=2900,volume=2.2,acompressor=threshold=-20dB:ratio=6"],
+                        ["-af", "highpass=f=350,lowpass=f=3200,volume=1.8,acompressor=threshold=-18dB:ratio=4:makeup=2,alimiter=limit=0.55"],
+                        ["-af", "highpass=f=350,lowpass=f=3200,volume=1.6"],
                         [],
                     ):
                         res = subprocess.run(

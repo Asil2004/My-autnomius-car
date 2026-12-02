@@ -25,7 +25,10 @@ class GatewayWsService {
         localStorage.getItem('qalqon_esp32_gateway') ||
         '';
       if (savedGw && /^https?:\/\//i.test(savedGw)) {
-        return savedGw.trim().replace(/\/+$/, '').replace(/^http/i, 'ws') + '/ws';
+        const cleanSaved = savedGw.trim().replace(/\/+$/, '');
+        if (!(window.location.protocol === 'https:' && cleanSaved.startsWith('http://'))) {
+          return cleanSaved.replace(/^http/i, 'ws') + '/ws';
+        }
       }
     } catch {
       /* ignore storage errors */

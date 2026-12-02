@@ -12,7 +12,11 @@ export const RadioButton: React.FC = () => {
   const recRef = useRef<RadioRecorder | null>(null);
   const [state, setState] = useState<'idle' | 'rec' | 'sending'>('idle');
   const [secs, setSecs] = useState(0);
+  const [errHint, setErrHint] = useState<string | null>(null);
   const pressAtRef = useRef(0);
+
+  const isInsecureHttp =
+    typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia);
 
   useEffect(() => {
     if (state !== 'rec') return;
@@ -39,6 +43,27 @@ export const RadioButton: React.FC = () => {
 
   const begin = useCallback(async () => {
     if (recRef.current || state === 'sending') return;
+    setErrHint(null);
+    if (isInsecureHttp) {
+      const { protocol, hostname, pathname, search } = window.location;
+      const canOfferHttps = protocol === 'http:' && hostname !== 'localhost' && hostname !== '127.0.0.1';
+      if (canOfferHttps) {
+        const httpsUrl = `https://${hostname}:8443${pathname}${search}`;
+        addLog('SYSTEM', 'warn', `Ratsiya (mikrofon) uchun HTTPS zarur: ${httpsUrl}`);
+        if (
+          window.confirm(
+            `Ratsiya (mikrofon) HTTP sahifada brauzer tomonidan bloklanadi.\n\nHTTPS manzilga o'tilsinmi?\n${httpsUrl}\n\n(Eslatma: ogohlantirish chiqsa "Advanced / Qo'shimcha -> Proceed / Davom etish" ni bosing.)`
+          )
+        ) {
+          window.location.href = httpsUrl;
+        }
+      } else {
+        setErrHint('HTTPS zarur');
+        addLog('SYSTEM', 'error', 'Ratsiya: brauzer xavfsiz (HTTPS) ulanishni talab qiladi');
+      }
+      return;
+    }
+
     const rec = new RadioRecorder();
     recRef.current = rec;
     pressAtRef.current = Date.now();
@@ -47,12 +72,20 @@ export const RadioButton: React.FC = () => {
       tacticalAudio.playCommandBeep();
       setSecs(0);
       setState('rec');
-    } catch {
+    } catch (err) {
       recRef.current = null;
-      addLog('SYSTEM', 'error', 'Ratsiya: mikrofonga ruxsat berilmadi');
+      const errName = err instanceof Error ? err.name : '';
+      const msg =
+        errName === 'NotAllowedError'
+          ? 'Mikrofonga ruxsat berilmadi (brauzer sozlamasidan ruxsat bering)'
+          : errName === 'NotFoundError'
+          ? 'Mikrofon qurilmasi topilmadi'
+          : `Mikrofon xatosi${errName ? ` (${errName})` : ''}`;
+      setErrHint(errName === 'NotFoundError' ? 'Mikrofon yoq' : 'Ruxsat yoq');
+      addLog('SYSTEM', 'error', `Ratsiya: ${msg}`);
       setState('idle');
     }
-  }, [addLog, finish, state]);
+  }, [addLog, finish, isInsecureHttp, state]);
 
   // Bosib turish: qo'yib yuborganda yuboriladi. Qisqa bosish (<350 ms): yozish davom etadi, keyingi bosishda yuboriladi
   const onDown = (e: React.PointerEvent) => {
@@ -64,7 +97,7 @@ export const RadioButton: React.FC = () => {
     void begin();
   };
   const onUp = () => {
-    if (state !== 'rec' && !recRef.current) return;
+    if (!recRef.current?.recording) return;
     if (Date.now() - pressAtRef.current > 350) void finish();
   };
 
@@ -79,18 +112,36 @@ export const RadioButton: React.FC = () => {
       }}
       onContextMenu={(e) => e.preventDefault()}
       disabled={state === 'sending'}
-      title={`Ratsiya: bosib turib gapiring, qo'yib yuboring (maks. ${MAX_RADIO_MS / 1000} s). Ovoz robotda ratsiya ovozida chiqadi`}
+      title={
+        isInsecureHttp
+          ? "Ratsiya uchun HTTPS (:8443) kerak — bosib o'tishingiz mumkin"
+          : errHint
+          ? `Ratsiya xato: ${errHint}`
+          : `Ratsiya: bosib turib gapiring, qo'yib yuboring (maks. ${MAX_RADIO_MS / 1000} s). Ovoz robotda ratsiya ovozida chiqadi`
+      }
       aria-label="Ratsiya: robotga ovoz yuborish"
       className={`px-2.5 py-1.5 rounded font-mono text-xs font-bold flex items-center gap-1.5 border transition-all select-none touch-none ${
         state === 'rec'
           ? 'bg-rose-600 text-white border-rose-300 animate-pulse shadow-[0_0_14px_rgba(244,63,94,0.7)]'
           : state === 'sending'
           ? 'bg-amber-600/40 text-amber-200 border-amber-500'
+          : isInsecureHttp
+          ? 'bg-amber-900/40 hover:bg-amber-800/60 text-amber-300 border-amber-500/60'
           : 'bg-emerald-900/40 hover:bg-emerald-800/60 text-emerald-300 border-emerald-500/60'
       }`}
     >
       <Radio className="w-4 h-4" />
-      <span>{state === 'rec' ? `${secs}s · qo'yib yuboring` : state === 'sending' ? 'Yuborilmoqda…' : 'RATSIYA'}</span>
+      <span>
+        {state === 'rec'
+          ? `${secs}s · qo'yib yuboring`
+          : state === 'sending'
+          ? 'Yuborilmoqda…'
+          : isInsecureHttp
+          ? 'RATSIYA (HTTPS)'
+          : errHint
+          ? `RATSIYA (${errHint})`
+          : 'RATSIYA'}
+      </span>
     </button>
   );
 };
