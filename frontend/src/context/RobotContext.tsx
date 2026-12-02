@@ -776,7 +776,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 1. To'g'ridan-to'g'ri Pi 5 / VPS hub ga (planshet jarvis.nspi.uz da turganda ham 24/7 ishlaydi)
       const wsSent = gatewayWsService.sendWsJson({ type: 'siren', state: !!next, tone: next });
       const gw = getGatewayBase();
-      if (gw) {
+      if (!wsSent && gw) {
         fetch(`${gw}/siren`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -808,7 +808,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (audio: string, mime: string, ms: number): Promise<boolean> => {
       let delivered = gatewayWsService.sendWsJson({ type: 'radio', audio, mime, ms });
       const gw = getGatewayBase();
-      if (gw) {
+      if (!delivered && gw) {
         try {
           const resp = await fetch(`${gw}/api/radio`, {
             method: 'POST',

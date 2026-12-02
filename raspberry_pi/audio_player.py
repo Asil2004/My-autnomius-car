@@ -145,11 +145,12 @@ class PiAudioPlayer:
         use_env = env or self._audio_env()
         sink = self._find_bt_sink(use_env)
         pactl = shutil.which("pactl")
+        bt_vol = os.environ.get("QALQON_BT_VOLUME", "85%").strip() or "85%"
         if sink and pactl:
             for args in (
                 [pactl, "set-default-sink", sink],
                 [pactl, "set-sink-mute", sink, "0"],
-                [pactl, "set-sink-volume", sink, "100%"],
+                [pactl, "set-sink-volume", sink, bt_vol],
             ):
                 try:
                     subprocess.run(args, env=use_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
@@ -222,7 +223,7 @@ class PiAudioPlayer:
     @staticmethod
     def _ensure_siren_wav(tone: str) -> str:
         t_key = tone if tone in SIREN_PRESETS else "A"
-        out_path = Path(tempfile.gettempdir()) / f"qalqon_siren_stereo_{t_key}.wav"
+        out_path = Path(tempfile.gettempdir()) / f"qalqon_siren_v3_{t_key}.wav"
         if out_path.is_file() and out_path.stat().st_size > 1024:
             return str(out_path)
 
@@ -241,14 +242,19 @@ class PiAudioPlayer:
 
         inst_freq = p["center"] + p["depth"] * lfo
         phi = np.cumsum(inst_freq) / SAMPLE_RATE
-        frac = phi % 1.0
-        sq = np.where(frac < 0.5, 1.0, -1.0)
-        saw = 2.0 * frac - 1.0
-
-        sig = np.tanh((0.55 * sq + 0.35 * saw) * 1.4)
+        angle = 2.0 * np.pi * phi
+        sig = np.sin(angle) + 0.30 * np.sin(2.0 * angle) + 0.15 * np.sin(3.0 * angle)
+        sig = np.tanh(sig * 1.1)
         peak = float(np.max(np.abs(sig))) or 1.0
-        mono = np.int16(np.clip((sig / peak) * 0.85, -1.0, 1.0) * 32767)
-        stereo = np.column_stack((mono, mono)).astype(np.int16)
+        wave_f = (sig / peak) * 0.45
+        fade_n = min(int(0.02 * SAMPLE_RATE), n // 10)
+        if fade_n > 1:
+            ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n)))
+            wave_f[:fade_n] *= ramp
+            wave_f[-fade_n:] *= ramp[::-1]
+
+        mono = np.int16(np.clip(wave_f, -1.0, 1.0) * 32767)
+        stereo = np.ascontiguousarray(np.column_stack((mono, mono)), dtype=np.int16)
 
         tmp_wav = out_path.with_suffix(".tmp.wav")
         with wave.open(str(tmp_wav), "wb") as wf:
@@ -278,6 +284,15 @@ class PiAudioPlayer:
         if t_key not in SIREN_PRESETS:
             t_key = "A"
 
+        with self._lock:
+            if (
+                self._siren_tone == t_key
+                and self._siren_thread is not None
+                and self._siren_thread.is_alive()
+                and not self._siren_stop_ev.is_set()
+            ):
+                return True
+
         self.stop_siren()
         player = self._find_wav_player()
         if not player:
@@ -297,6 +312,7 @@ class PiAudioPlayer:
             cmd = self._play_cmd(player, wav_path, sink)
             while not stop_ev.is_set():
                 proc = None
+                t0 = time.monotonic()
                 try:
                     proc = subprocess.Popen(
                         cmd,
@@ -314,10 +330,14 @@ class PiAudioPlayer:
                         if stop_ev.wait(0.05):
                             self._stop_proc(proc)
                             break
-                    if not stop_ev.is_set() and proc.returncode not in (0, None, -15, -9):
-                        err_txt = (proc.stderr.read() if proc.stderr else "").strip()
-                        if err_txt:
-                            self._last_error = f"{player} xato ({proc.returncode}): {err_txt}"
+                    if not stop_ev.is_set():
+                        elapsed = time.monotonic() - t0
+                        if proc.returncode not in (0, None, -15, -9) or elapsed < 0.3:
+                            err_txt = (proc.stderr.read() if proc.stderr else "").strip()
+                            if err_txt:
+                                self._last_error = f"{player} xato ({proc.returncode}): {err_txt}"
+                        if elapsed < 0.3 and stop_ev.wait(0.4):
+                            break
                 except Exception as e:
                     self._last_error = f"Sirena ijro xato: {e}"
                     if stop_ev.wait(0.5):
