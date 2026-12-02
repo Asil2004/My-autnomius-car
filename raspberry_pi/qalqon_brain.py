@@ -288,6 +288,7 @@ def start_mqtt_bridge():
     broker = os.environ.get("MQTT_BROKER", "broker.hivemq.com")
     port = int(os.environ.get("MQTT_PORT", 1883))
     cmd_topic = os.environ.get("MQTT_TOPIC_CMD", "qalqon/robot/cmd")
+    radio_topic = os.environ.get("MQTT_TOPIC_RADIO", "qalqon/robot/radio")
 
     try:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id=f"qalqon_brain_{int(time.time())}")
@@ -298,12 +299,24 @@ def start_mqtt_bridge():
         if rc == 0:
             c.subscribe(cmd_topic)
             c.subscribe("qalqon/robot/speed")
+            c.subscribe(radio_topic)
+            print(f"[MQTT] Brokerga ulandi ({broker}:{port}) -> {cmd_topic}, {radio_topic}")
 
     def on_message(_c, _u, msg):
         global patrol_mode, strobe_active
         try:
             payload = msg.payload.decode("utf-8", errors="ignore").strip()
-            if msg.topic == cmd_topic:
+            if msg.topic == radio_topic:
+                try:
+                    data = json.loads(payload)
+                except Exception:
+                    return
+                if isinstance(data, dict):
+                    audio_b64 = str(data.get("audio", ""))
+                    mime = str(data.get("mime", "audio/webm"))
+                    if pi_audio and audio_b64:
+                        pi_audio.play_radio(audio_b64, mime)
+            elif msg.topic == cmd_topic:
                 if payload.startswith("MODE_"):
                     m = payload[5:].strip().upper()
                     if m in ("MANUAL", "AUTONOMOUS", "SENTRY_STATIONARY"):
@@ -314,8 +327,10 @@ def start_mqtt_bridge():
                     strobe_active = payload == "STROBE_ON"
                     arduino.send_command(payload)
                 elif payload in ("SIREN_A", "SIREN_B", "SIREN_C", "SIREN_D"):
+                    print(f"[MQTT] {payload}")
                     apply_siren(True, payload[-1])
                 elif payload == "SIREN_OFF":
+                    print(f"[MQTT] {payload}")
                     apply_siren(False, None)
                 elif payload.startswith("J:"):
                     parts = payload[2:].split(",")
@@ -349,6 +364,8 @@ def start_mqtt_bridge():
                         "pi_url": f"http://{PRIMARY_IP}:8000",
                         "ws_url": f"ws://{PRIMARY_IP}:8000/ws",
                         "strobe": strobe_active,
+                        "siren": siren_active,
+                        "siren_tone": siren_tone,
                         "uptime": int(time.time() - START_TIME),
                     }
                     client.publish("qalqon/robot/ip", PRIMARY_IP, retain=True)

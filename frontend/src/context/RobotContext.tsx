@@ -125,6 +125,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const strobeRef = useRef(false);
   const strobeCmdAtRef = useRef(0);
   const setStrobeFromRobotRef = useRef<(on: boolean) => void>(() => {});
+  const setSirenFromRobotRef = useRef<(siren: boolean, tone?: string | null) => void>(() => {});
   const heartbeatRef = useRef<number | null>(null);
   const currentCmdRef = useRef<MecanumCommand>('S');
   const pressedKeysRef = useRef<{ [key: string]: boolean }>({});
@@ -202,6 +203,7 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             try {
               const data = JSON.parse(payload.toString());
               if (typeof data.strobe === 'boolean') setStrobeFromRobotRef.current(data.strobe);
+              if (typeof data.siren === 'boolean') setSirenFromRobotRef.current(data.siren, data.siren_tone);
             } catch {
               /* ignore */
             }
@@ -737,6 +739,17 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStrobeActive(on);
   };
 
+  setSirenFromRobotRef.current = (siren: boolean, tone?: string | null) => {
+    if (Date.now() - sirenCmdAtRef.current < 3000) return;
+    const tVal = typeof tone === 'string' ? tone.toUpperCase() : '';
+    const nextTone = siren && ['A', 'B', 'C', 'D'].includes(tVal) ? (tVal as SirenTone) : siren ? 'A' : null;
+    if (nextTone !== sirenToneRef.current) {
+      sirenToneRef.current = nextTone;
+      setSirenToneState(nextTone);
+      setSirenActive(!!nextTone);
+    }
+  };
+
   const toggleStrobe = () => {
     const next = !strobeRef.current;
     strobeRef.current = next;
@@ -786,12 +799,23 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }).catch(() => {});
       }
 
-      // 2. Zaxira: MQTT orqali ham yuborish (esp32 / planshet)
+      // 2. Zaxira: MQTT orqali ham yuborish (github.io / broker.hivemq.com -> Pi 5)
+      let mqttSent = false;
+      if (!wsSent && !gw && mqttClientRef.current && mqttClientRef.current.connected) {
+        try {
+          const topic = localStorage.getItem('qalqon_mqtt_topic') || 'qalqon/robot/cmd';
+          mqttClientRef.current.publish(topic, next ? `SIREN_${next}` : 'SIREN_OFF');
+          mqttSent = true;
+        } catch {
+          /* ignore */
+        }
+      }
+
       const robotId = watchedRobotId();
       if (robotId) {
         void operatorCalls.sendCommand(robotId, { type: 'siren', tone: next });
-      } else if (!gw && !wsSent) {
-        // Gateway ham, fleet ham bo'lmasa lokal brauzerda chalish
+      } else if (!gw && !wsSent && !mqttSent) {
+        // Gateway ham, MQTT ham, fleet ham bo'lmasa lokal brauzerda chalish
         applySiren(next);
         return;
       }
@@ -827,6 +851,14 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       if (!delivered) {
         delivered = gatewayWsService.sendWsJson({ type: 'radio', audio, mime, ms });
+      }
+      if (!delivered && mqttClientRef.current && mqttClientRef.current.connected) {
+        try {
+          mqttClientRef.current.publish('qalqon/robot/radio', JSON.stringify({ audio, mime, ms, t: Date.now() }), { qos: 1 });
+          delivered = true;
+        } catch {
+          /* ignore */
+        }
       }
       const robotId = watchedRobotId();
       if (robotId) {
