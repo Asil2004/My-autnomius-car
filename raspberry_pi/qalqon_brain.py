@@ -56,6 +56,10 @@ try:
     from audio_player import pi_audio
 except Exception:
     pi_audio = None
+try:
+    from usb_webcam import usb_webcam
+except Exception:
+    usb_webcam = None
 
 START_TIME = time.time()
 PTZ_SERVER_URL = os.environ.get("PTZ_SERVER_URL", "http://127.0.0.1:8090").rstrip("/")
@@ -175,6 +179,8 @@ if arduino_port_detected:
 arduino = ArduinoBridge(port=arduino_port_detected)
 watchdog = QalqonWatchdogDaemon(arduino_bridge=arduino, failsafe_timeout_sec=0.65)
 remote = RemoteControl(arduino=arduino, watchdog=watchdog)
+if usb_webcam:
+    usb_webcam.start()
 
 
 def apply_pi_config(cfg: Dict[str, Any]):
@@ -409,6 +415,7 @@ def build_telemetry() -> Dict[str, Any]:
         "siren": siren_active,
         "siren_tone": siren_tone,
         "audio": pi_audio.get_status() if pi_audio else {"available": False},
+        "webcam": usb_webcam.get_status() if usb_webcam else {"running": False, "connected": False},
         "gps": latest_tablet_gps,
         "nav": latest_tablet_nav,
         "cpu_temp_c": wd.get("cpu_temp_c"),
@@ -696,6 +703,42 @@ async def proxy_ptz_camera(subpath: str, request: Request):
             return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type", "application/json"), headers={"Access-Control-Allow-Origin": "*"})
     except Exception as e:
         return JSONResponse(status_code=503, content={"ok": False, "error": f"PTZ server (:8090) ulanmagan: {e}"})
+
+
+@app.get("/webcam/status")
+def webcam_status_route():
+    st = usb_webcam.get_status() if usb_webcam else {"running": False, "connected": False, "error": "usb_webcam yuklanmadi"}
+    return JSONResponse(content=st, headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/webcam/snapshot.jpg")
+def webcam_snapshot_route():
+    jpg = usb_webcam.get_latest_jpeg() if usb_webcam else None
+    if not jpg:
+        return JSONResponse(status_code=503, content={"error": "USB vebkamera kadri hali tayyor emas"})
+    return Response(
+        content=jpg,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store, no-cache", "Access-Control-Allow-Origin": "*"},
+    )
+
+
+@app.get("/webcam/stream")
+@app.get("/stream.mjpg")
+async def webcam_stream_route(request: Request):
+    if not usb_webcam:
+        return JSONResponse(status_code=503, content={"error": "usb_webcam mavjud emas"})
+    usb_webcam.start()
+    return StreamingResponse(
+        usb_webcam.stream_mjpeg(request.is_disconnected),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
 
 
 @app.websocket("/ws")

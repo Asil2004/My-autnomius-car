@@ -67,6 +67,10 @@ export class RemoteLink {
     return `${this.cfg.baseUrl}/camera/stream?token=${encodeURIComponent(this.cfg.token)}&r=${nonce}`;
   }
 
+  webcamUrl(nonce = 0) {
+    return `${this.cfg.baseUrl}/webcam/stream?token=${encodeURIComponent(this.cfg.token)}&r=${nonce}`;
+  }
+
   private async request(path: string, timeoutMs = 4000, init?: RequestInit): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);

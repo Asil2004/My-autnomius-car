@@ -36,6 +36,7 @@ FRAME_STALE_SEC = float(os.environ.get("QALQON_FRAME_STALE_SEC", "6.0"))
 
 REPO_ROOT = Path(os.environ.get("QALQON_STATIC_DIR", str(Path(__file__).resolve().parent.parent)))
 
+CH_WEBCAM_JPEG = 0x01
 CH_PTZ_JPEG = 0x02
 
 
@@ -46,6 +47,16 @@ class RobotSlot:
         self.connected = False
         self.connected_at = 0.0
         self.last_seen_at = 0.0
+
+        # USB Web kamera (Pi 5 /dev/video0 -> past kechikishli haydash uchun)
+        self.webcam_jpg: Optional[bytes] = None
+        self.webcam_seq = 0
+        self.webcam_at = 0.0
+        self.webcam_event = asyncio.Event()
+        self.webcam_fps = 0.0
+        self._webcam_frames = 0
+        self._webcam_fps_t0 = time.monotonic()
+        self.webcam_meta: Dict[str, Any] = {}
 
         # PTZ 3-linzali kamera (ustma-ust 3 ta 16:9 kadr)
         self.ptz_jpg: Optional[bytes] = None
@@ -79,6 +90,21 @@ class RobotSlot:
         self.nav: Dict[str, Any] = {}
         self._send_lock = asyncio.Lock()
 
+    def push_webcam_frame(self, jpg: bytes):
+        now = time.time()
+        self.webcam_jpg = jpg
+        self.webcam_seq += 1
+        self.webcam_at = now
+        self.last_seen_at = now
+        self._webcam_frames += 1
+        mono = time.monotonic()
+        if mono - self._webcam_fps_t0 >= 1.5:
+            self.webcam_fps = round(self._webcam_frames / (mono - self._webcam_fps_t0), 1)
+            self._webcam_frames = 0
+            self._webcam_fps_t0 = mono
+        self.webcam_event.set()
+        self.webcam_event.clear()
+
     def push_ptz_frame(self, jpg: bytes):
         now = time.time()
         self.ptz_jpg = jpg
@@ -104,6 +130,27 @@ class RobotSlot:
             return True
         except Exception:
             return False
+
+    def webcam_status(self) -> Dict[str, Any]:
+        now = time.time()
+        age = round(now - self.webcam_at, 2) if self.webcam_at > 0 else None
+        fresh = self.connected and self.webcam_jpg is not None and (age is not None and age < FRAME_STALE_SEC)
+        meta = self.webcam_meta or {}
+        err = None
+        if not self.connected:
+            err = f"Robot ({self.robot_id}) VPS serverga ulanmagan"
+        elif not fresh:
+            err = meta.get("error") or "USB vebkamera kadri kutilmoqda..."
+        return {
+            "running": self.connected,
+            "connected": fresh,
+            "device": meta.get("device"),
+            "width": meta.get("width") or 640,
+            "height": meta.get("height") or 480,
+            "fps": self.webcam_fps if fresh else 0.0,
+            "last_frame_age": age,
+            "error": err,
+        }
 
     def ptz_status(self) -> Dict[str, Any]:
         now = time.time()
@@ -227,7 +274,9 @@ async def robot_uplink_ws(websocket: WebSocket):
 
             raw_bytes = msg.get("bytes")
             if raw_bytes and len(raw_bytes) > 1:
-                if raw_bytes[0] == CH_PTZ_JPEG:
+                if raw_bytes[0] == CH_WEBCAM_JPEG:
+                    slot.push_webcam_frame(raw_bytes[1:])
+                elif raw_bytes[0] == CH_PTZ_JPEG:
                     slot.push_ptz_frame(raw_bytes[1:])
                 continue
 
@@ -240,6 +289,8 @@ async def robot_uplink_ws(websocket: WebSocket):
                     if mtype == "telemetry":
                         if isinstance(data.get("ptz"), dict):
                             slot.ptz_meta = data["ptz"]
+                        if isinstance(data.get("webcam"), dict):
+                            slot.webcam_meta = data["webcam"]
                         if isinstance(data.get("esp32"), dict):
                             slot.esp32_meta = data["esp32"]
                         if isinstance(data.get("watchdog"), dict):
@@ -272,6 +323,8 @@ async def robot_uplink_ws(websocket: WebSocket):
             slot.connected = False
             slot.ptz_event.set()
             slot.ptz_event.clear()
+            slot.webcam_event.set()
+            slot.webcam_event.clear()
         print(f"[VPS-UPLINK] Robot uzildi: {robot_id}")
 
 
@@ -369,6 +422,7 @@ def api_status(robot_id: Optional[str] = None):
         "gps": slot.gps,
         "nav": slot.nav,
         "ptz": slot.ptz_status(),
+        "webcam": slot.webcam_status(),
         "esp32": slot.esp32_meta,
         "watchdog": slot.watchdog_meta,
         "remote": slot.remote_meta,
@@ -438,6 +492,65 @@ async def api_gps_route(request: Request, robot_id: Optional[str] = None):
 # ===========================================================================
 # 4. PTZ 3-LINZALI KAMERA & BOSHQARUV ENDPOINTLARI (/camera/*)
 # ===========================================================================
+@app.get("/webcam/status")
+def webcam_status_route(robot_id: Optional[str] = None):
+    return JSONResponse(
+        content=get_robot(robot_id).webcam_status(),
+        headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
+    )
+
+
+@app.get("/webcam/snapshot.jpg")
+def webcam_snapshot_route(robot_id: Optional[str] = None):
+    slot = get_robot(robot_id)
+    if not slot.webcam_jpg:
+        return JSONResponse(status_code=503, content={"error": "USB vebkamera kadri hali kelmadi"})
+    return Response(
+        content=slot.webcam_jpg,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
+    )
+
+
+@app.get("/webcam/stream")
+@app.get("/stream.mjpg")
+async def webcam_stream_route(request: Request, robot_id: Optional[str] = None):
+    async def gen():
+        last_seq = -1
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                slot = get_robot(robot_id)
+                if slot.webcam_jpg and slot.webcam_seq != last_seq:
+                    last_seq = slot.webcam_seq
+                    jpg = slot.webcam_jpg
+                    yield (
+                        b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                        + str(len(jpg)).encode("ascii")
+                        + b"\r\n\r\n"
+                        + jpg
+                        + b"\r\n"
+                    )
+                try:
+                    await asyncio.wait_for(slot.webcam_event.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    pass
+        except (asyncio.CancelledError, GeneratorExit):
+            pass
+
+    return StreamingResponse(
+        gen(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
 @app.get("/camera/status")
 def camera_status(robot_id: Optional[str] = None):
     return JSONResponse(

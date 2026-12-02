@@ -42,6 +42,7 @@ except Exception:
     np = None
     HAS_CV2 = False
 
+CH_WEBCAM_JPEG = b"\x01"
 CH_PTZ_JPEG = b"\x02"
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -84,6 +85,7 @@ LOCAL_HUB_URL = os.environ.get("QALQON_LOCAL_HUB", "http://127.0.0.1:8000").rstr
 LOCAL_PTZ_URL = os.environ.get("QALQON_LOCAL_PTZ", "http://127.0.0.1:8090").rstrip("/")
 
 PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "10"))
+WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "15"))
 PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "960"))
 PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "58"))
 TELEM_HZ = float(os.environ.get("TELEM_UPLINK_HZ", "5"))
@@ -226,6 +228,22 @@ async def run_uplink_session(ws_url: str):
         ) as ws:
             print(f"[UPLINK] VPS ga ulandi ({ROBOT_ID}) -> {RAW_VPS_URL}")
 
+            async def webcam_video_task():
+                interval = 1.0 / max(1.0, WEBCAM_FPS)
+                while True:
+                    t0 = time.monotonic()
+                    try:
+                        rw = await http.get(f"{LOCAL_HUB_URL}/webcam/snapshot.jpg", timeout=1.5)
+                        if rw.status_code == 200 and rw.content:
+                            await safe_send(ws, CH_WEBCAM_JPEG + rw.content)
+                        else:
+                            await asyncio.sleep(2.0)
+                    except Exception:
+                        await asyncio.sleep(2.0)
+                    wait = interval - (time.monotonic() - t0)
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+
             async def ptz_video_task():
                 interval = 1.0 / max(1.0, PTZ_FPS)
                 while True:
@@ -292,6 +310,7 @@ async def run_uplink_session(ws_url: str):
                         "strobe": bool(brain_status.get("strobe", False)),
                         "siren": bool(brain_status.get("siren", False)),
                         "siren_tone": brain_status.get("siren_tone"),
+                        "webcam": brain_status.get("webcam") or {},
                         "pi_config": cached_cfg,
                     }
                     await safe_send(ws, json.dumps(payload, separators=(",", ":")))
@@ -311,6 +330,7 @@ async def run_uplink_session(ws_url: str):
                             pass
 
             tasks = [
+                asyncio.create_task(webcam_video_task()),
                 asyncio.create_task(ptz_video_task()),
                 asyncio.create_task(telemetry_task()),
                 asyncio.create_task(command_recv_task()),

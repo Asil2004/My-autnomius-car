@@ -64,9 +64,10 @@ declare global {
   }
 }
 
-export type VrCamMode = 'panorama' | 'ptz' | 'right' | 'left';
+export type VrCamMode = 'webcam' | 'panorama' | 'ptz' | 'right' | 'left';
 
 const VR_CAM_MODES: { id: VrCamMode; label: string; short: string }[] = [
+  { id: 'webcam', label: 'USB Web Kamera (Past kechikish)', short: 'WEBCAM' },
   { id: 'panorama', label: '3-Linza 180° Panorama', short: 'PANORAMA' },
   { id: 'ptz', label: 'PTZ Markaziy Kamera', short: 'PTZ' },
   { id: 'right', label: "O'ng Linza", short: "O'NG" },
@@ -189,15 +190,19 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     toggleSiren,
     lightActive,
     toggleLight,
+    getGatewayBase,
   } = useRobot();
 
-  const [camMode, setCamMode] = useState<VrCamMode>('panorama');
-  const camModeRef = useRef<VrCamMode>('panorama');
+  const [camMode, setCamMode] = useState<VrCamMode>('webcam');
+  const camModeRef = useRef<VrCamMode>('webcam');
   useEffect(() => {
     camModeRef.current = camMode;
   }, [camMode]);
 
   const [ptzStatus, setPtzStatus] = useState<PtzCameraStatus>(() => ptzCameraService.getStatus());
+  const [webcamReady, setWebcamReady] = useState<boolean>(false);
+  const [webcamNonce, setWebcamNonce] = useState<number>(0);
+  const webcamImgRef = useRef<HTMLImageElement | null>(null);
 
   const [xrSupported, setXrSupported] = useState<boolean>(false);
   const [xrChecking, setXrChecking] = useState<boolean>(true);
@@ -233,9 +238,28 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
 
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
-  // PTZ 3-linza statusiga obuna
+  // PTZ 3-linza statusiga obuna & USB Vebkamera oqimi (/webcam/stream)
   useEffect(() => ptzCameraService.subscribe(setPtzStatus), []);
   useEffect(() => lensHub.acquire(), []);
+  useEffect(() => {
+    const gw = getGatewayBase();
+    if (!gw) {
+      setWebcamReady(false);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => setWebcamReady(true);
+    img.onerror = () => setWebcamReady(false);
+    img.src = `${gw}/webcam/stream?r=${webcamNonce}`;
+    webcamImgRef.current = img;
+    return () => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      if (webcamImgRef.current === img) webcamImgRef.current = null;
+    };
+  }, [getGatewayBase, webcamNonce]);
 
   // Meta Quest 2 WebXR qo'llab-quvvatlashini tekshirish
   useEffect(() => {
@@ -269,8 +293,18 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     const videoH = Math.max(100, videoBottom - videoTop);
     let hasVideo = false;
 
-    const frame = lensHub.current();
-    if (frame) {
+    if (mode === 'webcam') {
+      const wImg = webcamImgRef.current;
+      if (wImg && wImg.complete && wImg.naturalWidth > 0) {
+        const scale = Math.min(w / wImg.naturalWidth, videoH / wImg.naturalHeight);
+        const dw = wImg.naturalWidth * scale;
+        const dh = wImg.naturalHeight * scale;
+        ctx.drawImage(wImg, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+        hasVideo = true;
+      }
+    } else {
+      const frame = lensHub.current();
+      if (frame) {
         const lenses = Math.max(1, Math.round((frame.height * 16) / (frame.width * 9)));
         const sw = frame.width;
         const sh = frame.height / lenses;
@@ -325,6 +359,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           }
         }
       }
+    }
 
     if (!hasVideo) {
       ctx.fillStyle = '#0b1222';
@@ -1023,6 +1058,9 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
                 {esp32Connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
                 {esp32Connected ? esp32Status : 'ROBOT OFLAYN'}
               </span>
+              <span className={webcamReady ? 'text-emerald-400' : 'text-amber-400'}>
+                WEBCAM: {webcamReady ? 'JONLI' : 'KUTILMOQDA'}
+              </span>
               <span className={ptzStatus.video ? 'text-emerald-400' : 'text-amber-400'}>
                 PTZ: {ptzStatus.video ? 'JONLI' : 'KUTILMOQDA'}
               </span>
@@ -1171,6 +1209,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           <button
             type="button"
             onClick={() => {
+              setWebcamNonce((n) => n + 1);
               void ptzCameraService.refresh();
             }}
             className="p-1 rounded bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"

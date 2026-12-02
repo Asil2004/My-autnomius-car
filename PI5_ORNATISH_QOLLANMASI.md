@@ -7,8 +7,9 @@ Yangi proshivka qilingan **Raspberry Pi 5** (Raspberry Pi OS 64-bit Bookworm) ga
 ## 1-qadam. Fizik ulanishlar va tarmoq
 1. Raspberry Pi 5 ni internetga ulang (Wi-Fi yoki 4G modem).
 2. **ESP32** ni USB kabel orqali Pi 5 ga ulang (`/dev/ttyUSB0` yoki `/dev/ttyACM0`).
-3. **3-linzali PTZ kamerani** LAN kabel orqali Pi 5 ning **`eth0`** portiga ulang *(statik IP va DHCP ni `raspberry_pi/ptz_camera_launcher.py` o'zi avtomatik `192.168.1.10` / `192.168.1.100` qilib sozlaydi)*.
-4. SSH yoki monitor orqali Pi 5 terminaliga kiring.
+3. **USB Vebkamerani** (past kechikishli haydash kamerasi) Pi 5 ning istalgan USB portiga ulang (`/dev/video0`, avtomatik aniqlanadi).
+4. **3-linzali PTZ kamerani** LAN kabel orqali Pi 5 ning **`eth0`** portiga ulang *(statik IP va DHCP ni `raspberry_pi/ptz_camera_launcher.py` o'zi avtomatik `192.168.1.10` / `192.168.1.100` qilib sozlaydi)*.
+5. SSH yoki monitor orqali Pi 5 terminaliga kiring.
 
 ---
 
@@ -105,7 +106,8 @@ journalctl -u qalqon-core -n 30 --no-pager
 curl -s http://127.0.0.1:8000/api/health
 curl -s http://127.0.0.1:8000/api/status | python3 -m json.tool
 
-# 3. PTZ 3-linzali kamera (:8090) va VPS uplink logi
+# 3. USB Vebkamera (/webcam/status) va PTZ 3-linzali kamera (:8090)
+curl -s http://127.0.0.1:8000/webcam/status
 curl -s http://127.0.0.1:8090/camera/status
 tail -n 20 /tmp/ptz_cam.log /tmp/uplink.log
 

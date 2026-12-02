@@ -73,6 +73,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
   const [notice, setNotice] = useState<string | null>(null);
   const [activeCmd, setActiveCmd] = useState<MecanumCommand | null>(null);
   const [speed, setSpeed] = useState(1);
+  const [camSrc, setCamSrc] = useState<'webcam' | 'ptz'>('webcam');
   const [videoOk, setVideoOk] = useState(true);
   const [videoNonce, setVideoNonce] = useState(0);
 
@@ -260,19 +261,47 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
 
       <main className="flex-1 min-h-0 overflow-y-auto p-3 grid gap-3 lg:grid-cols-[1fr_340px]">
         <section className="flex flex-col gap-3 min-h-0">
+          <div className="flex items-center gap-2 font-mono text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setCamSrc('webcam');
+                setVideoOk(true);
+                setVideoNonce((n) => n + 1);
+              }}
+              className={`px-3 py-1.5 rounded-lg border font-bold ${
+                camSrc === 'webcam' ? 'bg-police-blue border-police-cyan text-white' : 'bg-tactical-900 border-tactical-700 text-slate-300'
+              }`}
+            >
+              USB Webcam (Tezkor)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCamSrc('ptz');
+                setVideoOk(true);
+                setVideoNonce((n) => n + 1);
+              }}
+              className={`px-3 py-1.5 rounded-lg border font-bold ${
+                camSrc === 'ptz' ? 'bg-police-blue border-police-cyan text-white' : 'bg-tactical-900 border-tactical-700 text-slate-300'
+              }`}
+            >
+              PTZ 3-linza
+            </button>
+          </div>
           <div className="relative bg-black rounded-xl overflow-hidden border border-tactical-700" style={{ aspectRatio: '16 / 9' }}>
             {videoOk ? (
               <img
-                key={videoNonce}
-                src={link.videoUrl(videoNonce)}
-                alt="PTZ 3-linzali kamera"
+                key={`${camSrc}-${videoNonce}`}
+                src={camSrc === 'webcam' ? link.webcamUrl(videoNonce) : link.videoUrl(videoNonce)}
+                alt={camSrc === 'webcam' ? 'USB Web Kamera' : 'PTZ 3-linzali kamera'}
                 onError={() => setVideoOk(false)}
                 className="absolute inset-0 w-full h-full object-contain"
               />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500">
                 <VideoOff className="w-8 h-8" />
-                <span className="text-xs">PTZ kamera oqimi yo'q, qayta uriniladi</span>
+                <span className="text-xs">{camSrc === 'webcam' ? 'USB Webcam' : 'PTZ kamera'} oqimi yo'q, qayta uriniladi</span>
               </div>
             )}
           </div>

@@ -41,13 +41,14 @@ import {
 } from 'lucide-react';
 
 type PanelId = 'sensors' | 'log';
-type CamId = 'ptz' | 'right' | 'left' | 'panorama';
+type CamId = 'webcam' | 'ptz' | 'right' | 'left' | 'panorama';
 const MODULE_LENS: Partial<Record<CamId, PtzLens>> = { ptz: LENS.ptz, right: LENS.right, left: LENS.left };
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 8;
 
 const ALL_CAMERAS: { id: CamId; short: string; long: string }[] = [
+  { id: 'webcam', short: 'Webcam', long: 'USB Web Kamera (Tezkor)' },
   { id: 'panorama', short: '360°', long: "360° Panorama (chap + PTZ + o'ng)" },
   { id: 'ptz', short: 'PTZ', long: 'PTZ kamera' },
   { id: 'right', short: "O'ng", long: "O'ng kamera" },
@@ -80,6 +81,7 @@ export const HUDView: React.FC = () => {
     startRealGPS,
     remote,
     setRemoteAllowed,
+    getGatewayBase,
     speedLevel,
     setSpeedLevel,
     esp32Status,
@@ -111,7 +113,19 @@ export const HUDView: React.FC = () => {
   // Zoom: s - masshtab (1x..8x), x/y - kadr siljishi (piksel)
   const [zoom, setZoom] = useState<{ s: number; x: number; y: number }>({ s: 1, x: 0, y: 0 });
   const zoomLevel = zoom.s;
-  const [activeCam, setActiveCam] = useState<CamId>('panorama');
+  const [activeCam, setActiveCam] = useState<CamId>('webcam');
+  const [webcamOk, setWebcamOk] = useState(true);
+  const [webcamNonce, setWebcamNonce] = useState(0);
+  const gatewayBase = getGatewayBase();
+
+  useEffect(() => {
+    if (webcamOk) return;
+    const t = window.setInterval(() => {
+      setWebcamNonce((n) => n + 1);
+      setWebcamOk(true);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [webcamOk]);
   const cameraAreaRef = useRef<HTMLDivElement | null>(null);
   const cameraOverlayRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -635,7 +649,21 @@ export const HUDView: React.FC = () => {
       className={`relative flex-none rounded-lg overflow-hidden bg-tactical-950 border-2 border-tactical-700 hover:border-police-cyan transition-all shadow-md group ${extraClass}`}
       style={{ aspectRatio: '16 / 9' }}
     >
-      {cam.id === 'panorama' ? (
+      {cam.id === 'webcam' ? (
+        gatewayBase && webcamOk ? (
+          <img
+            src={`${gatewayBase}/webcam/stream?r=${webcamNonce}`}
+            alt={cam.long}
+            onError={() => setWebcamOk(false)}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-400">
+            <VideoOff className="w-4 h-4" />
+            <span className="text-[10px]">Webcam yo'q</span>
+          </span>
+        )
+      ) : cam.id === 'panorama' ? (
         <PanoramaLensView variant="tile" label={cam.long} className="absolute inset-0" />
       ) : MODULE_LENS[cam.id] !== undefined ? (
         <PtzLensView lens={MODULE_LENS[cam.id]!} variant="tile" label={cam.long} className="absolute inset-0" />
@@ -655,17 +683,30 @@ export const HUDView: React.FC = () => {
     <div className="flex-1 min-h-0 flex flex-col relative">
       {/* ===== Yuqori satr: kamera manbasi, aloqa, panellar doki ===== */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-tactical-900 border-b border-tactical-700">
-        <button
-          onClick={() => setActiveCam('panorama')}
-          aria-pressed={activeCam === 'panorama'}
-          title="3-linzali 360° PTZ kamera"
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
-            activeCam === 'panorama' ? 'bg-police-blue text-white' : 'text-slate-300 hover:bg-tactical-800'
-          }`}
-        >
-          <Radio className="w-3.5 h-3.5" />
-          360° PTZ Panorama
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setActiveCam('webcam')}
+            aria-pressed={activeCam === 'webcam'}
+            title="Pi 5 ga ulangan USB vebkamera (past kechikish)"
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              activeCam === 'webcam' ? 'bg-police-blue text-white' : 'text-slate-300 hover:bg-tactical-800'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5" />
+            USB Webcam (Tezkor)
+          </button>
+          <button
+            onClick={() => setActiveCam('panorama')}
+            aria-pressed={activeCam === 'panorama'}
+            title="3-linzali 360° PTZ kamera"
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              activeCam === 'panorama' ? 'bg-police-blue text-white' : 'text-slate-300 hover:bg-tactical-800'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5" />
+            360° PTZ Panorama
+          </button>
+        </div>
 
         {/* Park GPS/Telemetriya holati */}
         <div
@@ -852,7 +893,25 @@ export const HUDView: React.FC = () => {
             className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-tactical-950 text-center overflow-hidden"
           >
             <div className="w-full h-full flex items-center justify-center px-6" style={zoomStyle}>
-              {activeCam === 'panorama' ? (
+              {activeCam === 'webcam' ? (
+                gatewayBase && webcamOk ? (
+                  <img
+                    key={webcamNonce}
+                    src={`${gatewayBase}/webcam/stream?r=${webcamNonce}`}
+                    alt="USB Web Kamera"
+                    onError={() => setWebcamOk(false)}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-2">
+                    <VideoOff className="w-10 h-10 text-slate-500" />
+                    <div className="text-sm font-semibold text-slate-200">USB Web Kamera ulanmagan</div>
+                    <div className="text-xs text-slate-400 max-w-xs">
+                      Vebkamerani Raspberry Pi 5 USB portiga ulang — avtomatik past kechikishda ochiladi.
+                    </div>
+                  </div>
+                )
+              ) : activeCam === 'panorama' ? (
                 <PanoramaLensView variant="main" label={ALL_CAMERAS.find((c) => c.id === activeCam)?.long ?? '360° Panorama'} />
               ) : MODULE_LENS[activeCam] !== undefined ? (
                 <div className="relative w-full h-full">
@@ -988,12 +1047,12 @@ export const HUDView: React.FC = () => {
                 <span className="font-bold">JONLI OQIM: {activeCam.toUpperCase()}</span>
                 <span className="text-slate-400">| QALQON IIV PATRUL</span>
               </div>
-              {activeCam !== 'panorama' && (
+              {activeCam !== 'webcam' && (
                 <button
-                  onClick={() => setActiveCam('panorama')}
+                  onClick={() => setActiveCam('webcam')}
                   className="px-2 py-0.5 rounded bg-police-blue text-white text-[10px] font-bold"
                 >
-                  Panoramaga qaytish
+                  USB Webcamga qaytish
                 </button>
               )}
             </div>
