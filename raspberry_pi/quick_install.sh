@@ -35,12 +35,14 @@ bash "$HOME/My-autnomius-car/raspberry_pi/setup_offline_hub.sh" 2>/dev/null || t
 bash "$HOME/My-autnomius-car/raspberry_pi/fix_wifi_permanent.sh" 2>/dev/null || true
 
 echo -e "${YELLOW}[4/5] 24/7 systemd servisi (qalqon-core) o'rnatilmoqda...${NC}"
+sudo loginctl enable-linger "$USER" 2>/dev/null || true
+USER_UID="$(id -u)"
 sudo mkdir -p /etc/qalqon
 sudo chown -R "$USER:$USER" /etc/qalqon
 sudo tee /etc/systemd/system/qalqon-core.service > /dev/null << EOF
 [Unit]
 Description=QALQON — Autonomous Patrol Robot Core Brain Service
-After=network-online.target time-sync.target
+After=network-online.target time-sync.target bluetooth.target
 Wants=network-online.target
 
 [Service]
@@ -54,6 +56,7 @@ RestartSec=3
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1
+Environment=XDG_RUNTIME_DIR=/run/user/$USER_UID
 EnvironmentFile=-/etc/qalqon/remote.env
 EnvironmentFile=-/etc/qalqon/vps.env
 

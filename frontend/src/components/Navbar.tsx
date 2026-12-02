@@ -152,8 +152,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenController, onOpenVR, onOp
           ))}
         </div>
 
-        {/* Ratsiya: operator ovozi robotda ratsiya ovozida (faqat operator qurilmasida) */}
-        {isOperator && <RadioButton />}
+        {/* Ratsiya: operator ovozi Pi 5 Bluetooth kalonkasida ratsiya ovozida */}
+        <RadioButton />
 
         {/* Audio Mute */}
         <button

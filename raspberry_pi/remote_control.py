@@ -35,6 +35,7 @@ PUBLIC_PATHS = {
     "/", "/robot", "/operator", "/hud", "/api/status", "/api/telemetry", "/api/health",
     "/camera/stream", "/camera/status", "/camera/snapshot.jpg", "/camera/ptz/move", "/camera/ptz/stop",
     "/webcam/stream", "/webcam/status", "/webcam/snapshot.jpg", "/stream.mjpg",
+    "/api/radio", "/api/audio/status", "/api/audio/bt/connect",
     "/ws", "/strobe", "/siren", "/openapi.json", "/docs", "/favicon.svg", "/shield.svg", "/icons.svg"
 }
 
@@ -42,7 +43,8 @@ ADMIN_PATHS = {
     "/cmd", "/move", "/api/telemetry", "/api/status", "/api/health",
     "/camera/stream", "/camera/status", "/camera/snapshot.jpg", "/camera/ptz/move", "/camera/ptz/stop",
     "/webcam/stream", "/webcam/status", "/webcam/snapshot.jpg", "/stream.mjpg",
-    "/api/remote/status", "/api/pi/config", "/strobe", "/siren", "/openapi.json", "/api/esp32/cmd", "/api/esp32/joystick", "/api/esp32/speed"
+    "/api/remote/status", "/api/pi/config", "/api/radio", "/api/audio/status", "/api/audio/bt/connect",
+    "/strobe", "/siren", "/openapi.json", "/api/esp32/cmd", "/api/esp32/joystick", "/api/esp32/speed"
 }
 
 

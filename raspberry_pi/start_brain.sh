@@ -21,6 +21,11 @@ sleep 1
 
 # 2. Doimiy saqlangan sozlamalarni yuklash (Admin panel / VPS / Remote env)
 echo "[2/4] Sozlamalar yuklanmoqda..."
+USER_UID="$(id -u)"
+[ -d "/run/user/$USER_UID" ] && export XDG_RUNTIME_DIR="/run/user/$USER_UID"
+[ -S "/run/user/$USER_UID/pulse/native" ] && export PULSE_SERVER="unix:/run/user/$USER_UID/pulse/native"
+[ -S "/run/user/$USER_UID/bus" ] && export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus"
+
 set -a
 [ -f /etc/qalqon/remote.env ] && . /etc/qalqon/remote.env
 [ -f /etc/qalqon/vps.env ] && . /etc/qalqon/vps.env

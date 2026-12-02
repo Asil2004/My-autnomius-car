@@ -2,11 +2,12 @@
 # -*- coding: utf-8 -*-
 """
 QALQON — Raspberry Pi 5 Native Audio Engine (Sirena A/B/C/D & Operator Ratsiyasi)
-Planshet jarvis.nspi.uz da turganda ham Pi 5 ga ulangan Bluetooth/audio kalonka
-orqali 24/7 ovoz chiqarish uchun (paplay / pw-play / aplay / ffplay).
+XFW-BT Bluetooth kalonkasi (PipeWire / PulseAudio) orqali 24/7 ovoz chiqaradi.
 """
 
 import os
+import re
+import time
 import wave
 import base64
 import shutil
@@ -39,10 +40,15 @@ MIME_EXT_MAP = {
 
 
 class PiAudioPlayer:
-    """Raspberry Pi 5 audio chiqish boshqaruvchisi (Sirena sikli + Ratsiya navbati)."""
+    """Raspberry Pi 5 audio chiqish boshqaruvchisi (Bluetooth XFW-BT + Sirena + Ratsiya)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._bt_target = os.environ.get("QALQON_BT_SPEAKER", "XFW-BT").strip() or "XFW-BT"
+        self._bt_mac: Optional[str] = None
+        self._active_sink: Optional[str] = None
+        self._last_error: Optional[str] = None
+
         self._siren_tone: Optional[str] = None
         self._siren_stop_ev = threading.Event()
         self._siren_thread: Optional[threading.Thread] = None
@@ -53,6 +59,32 @@ class PiAudioPlayer:
         self._radio_thread = threading.Thread(target=self._radio_worker, daemon=True)
         self._radio_thread.start()
 
+        if os.name == "posix":
+            threading.Thread(target=self._boot_connect, daemon=True).start()
+
+    def _boot_connect(self) -> None:
+        time.sleep(1.5)
+        try:
+            self.connect_bluetooth()
+        except Exception as e:
+            self._last_error = f"BT auto-connect: {e}"
+
+    @staticmethod
+    def _audio_env() -> dict[str, str]:
+        env = dict(os.environ)
+        if os.name == "posix" and hasattr(os, "getuid"):
+            uid = os.getuid()
+            runtime_dir = f"/run/user/{uid}"
+            if os.path.isdir(runtime_dir):
+                env.setdefault("XDG_RUNTIME_DIR", runtime_dir)
+                pulse_sock = f"{runtime_dir}/pulse/native"
+                if os.path.exists(pulse_sock):
+                    env.setdefault("PULSE_SERVER", f"unix:{pulse_sock}")
+                dbus_sock = f"{runtime_dir}/bus"
+                if os.path.exists(dbus_sock):
+                    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={dbus_sock}")
+        return env
+
     @staticmethod
     def _find_wav_player() -> Optional[str]:
         for cmd in ("paplay", "pw-play", "aplay", "ffplay"):
@@ -60,8 +92,117 @@ class PiAudioPlayer:
                 return cmd
         return None
 
+    def _find_bt_sink(self, env: dict[str, str]) -> Optional[str]:
+        pactl = shutil.which("pactl")
+        if not pactl:
+            return None
+        try:
+            res = subprocess.run(
+                [pactl, "list", "short", "sinks"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if res.returncode != 0:
+                if res.stderr.strip():
+                    self._last_error = f"pactl: {res.stderr.strip()}"
+                return None
+
+            bluez_sinks: list[str] = []
+            for line in res.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) < 2:
+                    parts = line.split()
+                if len(parts) >= 2:
+                    sname = parts[1].strip()
+                    if "bluez" in sname.lower():
+                        bluez_sinks.append(sname)
+
+            if not bluez_sinks:
+                return None
+
+            target_clean = re.sub(r"[^a-z0-9]", "", self._bt_target.lower())
+            mac_clean = self._bt_mac.lower().replace(":", "_") if self._bt_mac else ""
+            for sname in bluez_sinks:
+                s_low = sname.lower()
+                if (mac_clean and mac_clean in s_low) or (target_clean and target_clean in re.sub(r"[^a-z0-9]", "", s_low)):
+                    return sname
+            return bluez_sinks[0]
+        except Exception as e:
+            self._last_error = f"pactl xato: {e}"
+            return None
+
+    def _prepare_sink(self, env: Optional[dict[str, str]] = None) -> Optional[str]:
+        use_env = env or self._audio_env()
+        sink = self._find_bt_sink(use_env)
+        pactl = shutil.which("pactl")
+        if sink and pactl:
+            for args in (
+                [pactl, "set-default-sink", sink],
+                [pactl, "set-sink-mute", sink, "0"],
+                [pactl, "set-sink-volume", sink, "100%"],
+            ):
+                try:
+                    subprocess.run(args, env=use_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                except Exception:
+                    pass
+        with self._lock:
+            self._active_sink = sink
+        return sink
+
+    def connect_bluetooth(self, name: Optional[str] = None) -> dict:
+        target = (name or self._bt_target or "XFW-BT").strip()
+        env = self._audio_env()
+        btctl = shutil.which("bluetoothctl")
+        if btctl:
+            try:
+                res = subprocess.run(
+                    [btctl, "devices"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                mac: Optional[str] = None
+                t_low = target.lower()
+                for line in res.stdout.splitlines():
+                    # Format: Device AA:BB:CC:DD:EE:FF XFW-BT
+                    m = re.match(r"^\s*Device\s+([0-9A-Fa-f:]{17})\s+(.*)$", line)
+                    if m:
+                        dev_mac, dev_name = m.group(1), m.group(2).strip()
+                        if t_low in dev_name.lower() or "xfw" in dev_name.lower():
+                            mac = dev_mac
+                            break
+                if mac:
+                    with self._lock:
+                        self._bt_mac = mac
+                    for cmd in ("trust", "connect"):
+                        r2 = subprocess.run(
+                            [btctl, cmd, mac],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                        )
+                        if r2.returncode != 0 and cmd == "connect":
+                            msg = (r2.stderr or r2.stdout or "").strip()
+                            if msg:
+                                self._last_error = f"BT connect ({mac}): {msg}"
+                    time.sleep(1.0)
+                else:
+                    self._last_error = f"Bluetooth qurilma '{target}' juftlanmagan (paired emas)"
+            except Exception as e:
+                self._last_error = f"bluetoothctl xato: {e}"
+        self._prepare_sink(env)
+        return self.get_status()
+
     @staticmethod
-    def _play_cmd(player: str, path: str) -> list[str]:
+    def _play_cmd(player: str, path: str, sink: Optional[str] = None) -> list[str]:
+        if player == "paplay":
+            return ["paplay", f"--device={sink}", path] if sink else ["paplay", path]
+        if player == "pw-play":
+            return ["pw-play", f"--target={sink}", path] if sink else ["pw-play", path]
         if player == "ffplay":
             return ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path]
         if player == "aplay":
@@ -71,7 +212,7 @@ class PiAudioPlayer:
     @staticmethod
     def _ensure_siren_wav(tone: str) -> str:
         t_key = tone if tone in SIREN_PRESETS else "A"
-        out_path = Path(tempfile.gettempdir()) / f"qalqon_siren_{t_key}.wav"
+        out_path = Path(tempfile.gettempdir()) / f"qalqon_siren_stereo_{t_key}.wav"
         if out_path.is_file() and out_path.stat().st_size > 1024:
             return str(out_path)
 
@@ -94,18 +235,17 @@ class PiAudioPlayer:
         sq = np.where(frac < 0.5, 1.0, -1.0)
         saw = 2.0 * frac - 1.0
 
-        sig = 0.55 * sq + 0.35 * saw
-        # Soft clip & normalize ~0.85 peak for loud, clean horn playback
-        sig = np.tanh(sig * 1.4)
+        sig = np.tanh((0.55 * sq + 0.35 * saw) * 1.4)
         peak = float(np.max(np.abs(sig))) or 1.0
-        pcm = np.int16(np.clip((sig / peak) * 0.85, -1.0, 1.0) * 32767)
+        mono = np.int16(np.clip((sig / peak) * 0.85, -1.0, 1.0) * 32767)
+        stereo = np.column_stack((mono, mono)).astype(np.int16)
 
         tmp_wav = out_path.with_suffix(".tmp.wav")
         with wave.open(str(tmp_wav), "wb") as wf:
-            wf.setnchannels(1)
+            wf.setnchannels(2)
             wf.setsampwidth(2)
             wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(pcm.tobytes())
+            wf.writeframes(stereo.tobytes())
         os.replace(tmp_wav, out_path)
         return str(out_path)
 
@@ -131,23 +271,29 @@ class PiAudioPlayer:
         self.stop_siren()
         player = self._find_wav_player()
         if not player:
+            self._last_error = "Audio player topilmadi (paplay / pw-play / aplay / ffplay)"
             return False
 
+        env = self._audio_env()
+        sink = self._prepare_sink(env)
         wav_path = self._ensure_siren_wav(t_key)
         stop_ev = threading.Event()
         with self._lock:
             self._siren_tone = t_key
             self._siren_stop_ev = stop_ev
+            self._last_error = None
 
         def _loop() -> None:
-            cmd = self._play_cmd(player, wav_path)
+            cmd = self._play_cmd(player, wav_path, sink)
             while not stop_ev.is_set():
                 proc = None
                 try:
                     proc = subprocess.Popen(
                         cmd,
+                        env=env,
                         stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
+                        text=True,
                     )
                     with self._lock:
                         if stop_ev.is_set():
@@ -158,10 +304,20 @@ class PiAudioPlayer:
                         if stop_ev.wait(0.05):
                             self._stop_proc(proc)
                             break
-                except Exception:
+                    if not stop_ev.is_set() and proc.returncode not in (0, None, -15, -9):
+                        err_txt = (proc.stderr.read() if proc.stderr else "").strip()
+                        if err_txt:
+                            self._last_error = f"{player} xato ({proc.returncode}): {err_txt}"
+                except Exception as e:
+                    self._last_error = f"Sirena ijro xato: {e}"
                     if stop_ev.wait(0.5):
                         break
                 finally:
+                    if proc and proc.stderr:
+                        try:
+                            proc.stderr.close()
+                        except Exception:
+                            pass
                     with self._lock:
                         if self._siren_proc is proc:
                             self._siren_proc = None
@@ -182,12 +338,22 @@ class PiAudioPlayer:
 
     def play_radio(self, audio_b64: str, mime: str = "audio/webm") -> bool:
         if not audio_b64 or len(audio_b64) > 500_000:
+            self._last_error = "Ratsiya audio bo'sh yoki hajmi katta"
             return False
         try:
             self._radio_queue.put_nowait((audio_b64, str(mime or "audio/webm")))
             return True
         except queue.Full:
+            self._last_error = "Ratsiya navbati to'ldi"
             return False
+
+    def _run_play(self, cmd: list[str], env: dict[str, str], timeout: int = 25) -> bool:
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "").strip()
+            self._last_error = f"{cmd[0]} ({r.returncode}): {err or 'ijro xatosi'}"
+            return False
+        return True
 
     def _radio_worker(self) -> None:
         while True:
@@ -205,56 +371,45 @@ class PiAudioPlayer:
                 with os.fdopen(fd, "wb") as f:
                     f.write(raw)
 
+                env = self._audio_env()
+                sink = self._prepare_sink(env)
                 ffmpeg = shutil.which("ffmpeg")
                 player = self._find_wav_player()
+
                 if ffmpeg and player and player != "ffplay":
                     fd_w, wav_path = tempfile.mkstemp(prefix="qalqon_radio_", suffix=".wav")
                     os.close(fd_w)
-                    res = subprocess.run(
-                        [
-                            ffmpeg,
-                            "-y",
-                            "-loglevel",
-                            "quiet",
-                            "-i",
-                            in_path,
-                            "-af",
-                            "highpass=f=420,lowpass=f=2900,volume=2.2,acompressor=threshold=-20dB:ratio=6",
-                            "-ar",
-                            "44100",
-                            "-ac",
-                            "1",
-                            wav_path,
-                        ],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=10,
-                    )
-                    if res.returncode == 0 and os.path.isfile(wav_path):
-                        subprocess.run(
-                            self._play_cmd(player, wav_path),
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=25,
+                    decoded = False
+                    for af_args in (
+                        ["-af", "highpass=f=420,lowpass=f=2900,volume=2.2,acompressor=threshold=-20dB:ratio=6"],
+                        [],
+                    ):
+                        res = subprocess.run(
+                            [ffmpeg, "-y", "-loglevel", "error", "-i", in_path, *af_args, "-ar", "44100", "-ac", "2", wav_path],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=12,
                         )
+                        if res.returncode == 0 and os.path.isfile(wav_path) and os.path.getsize(wav_path) > 44:
+                            decoded = True
+                            break
+                        if res.stderr.strip():
+                            self._last_error = f"ffmpeg: {res.stderr.strip()}"
+                    if decoded and self._run_play(self._play_cmd(player, wav_path, sink), env, timeout=25):
+                        self._last_error = None
                         continue
 
                 if shutil.which("ffplay"):
-                    subprocess.run(
-                        ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", in_path],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=25,
-                    )
+                    if self._run_play(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", in_path], env, timeout=25):
+                        self._last_error = None
                 elif shutil.which("mpv"):
-                    subprocess.run(
-                        ["mpv", "--no-video", "--really-quiet", in_path],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=25,
-                    )
-            except Exception:
-                pass
+                    if self._run_play(["mpv", "--no-video", "--really-quiet", in_path], env, timeout=25):
+                        self._last_error = None
+                elif player:
+                    self._last_error = "ffmpeg o'rnatilmagan: ratsiya audioni decode qilib bo'lmadi"
+            except Exception as e:
+                self._last_error = f"Ratsiya xato: {e}"
             finally:
                 self._radio_playing = False
                 for p in (in_path, wav_path):
@@ -271,9 +426,13 @@ class PiAudioPlayer:
             "available": bool(player or shutil.which("ffplay") or shutil.which("mpv")),
             "player": player or ("ffplay" if shutil.which("ffplay") else ("mpv" if shutil.which("mpv") else None)),
             "ffmpeg": bool(shutil.which("ffmpeg")),
+            "bt_target": self._bt_target,
+            "bt_mac": self._bt_mac,
+            "sink": self._active_sink,
             "siren_tone": self._siren_tone,
             "radio_playing": self._radio_playing,
             "radio_queued": self._radio_queue.qsize(),
+            "last_error": self._last_error,
         }
 
 

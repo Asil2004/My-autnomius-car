@@ -32,13 +32,15 @@ sudo -u "$ACTUAL_USER" "$REPO_DIR/venv/bin/pip" install -r "$SCRIPT_DIR/requirem
 pip3 install --break-system-packages -r "$SCRIPT_DIR/requirements.txt" 2>/dev/null || true
 
 echo "[3/4] qalqon-core.service (24/7 systemd) o'rnatilmoqda..."
+loginctl enable-linger "$ACTUAL_USER" 2>/dev/null || true
+ACTUAL_UID="$(id -u "$ACTUAL_USER")"
 systemctl disable --now qalqon-hub qalqon-camera 2>/dev/null || true
 rm -f /etc/systemd/system/qalqon-hub.service /etc/systemd/system/qalqon-camera.service
 
 tee /etc/systemd/system/qalqon-core.service > /dev/null << EOF
 [Unit]
 Description=QALQON — Autonomous Patrol Robot Core Brain Service
-After=network-online.target time-sync.target
+After=network-online.target time-sync.target bluetooth.target
 Wants=network-online.target
 
 [Service]
@@ -52,6 +54,7 @@ RestartSec=3
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1
+Environment=XDG_RUNTIME_DIR=/run/user/$ACTUAL_UID
 EnvironmentFile=-/etc/qalqon/remote.env
 EnvironmentFile=-/etc/qalqon/vps.env
 

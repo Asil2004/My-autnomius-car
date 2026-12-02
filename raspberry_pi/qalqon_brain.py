@@ -634,6 +634,26 @@ async def api_radio_play(request: Request):
     return {"ok": ok}
 
 
+@app.get("/api/audio/status")
+def api_audio_status():
+    return pi_audio.get_status() if pi_audio else {"available": False}
+
+
+@app.api_route("/api/audio/bt/connect", methods=["GET", "POST"])
+async def api_audio_bt_connect(request: Request, name: Optional[str] = None):
+    if not pi_audio:
+        return JSONResponse(status_code=503, content={"ok": False, "error": "pi_audio yuklanmadi"})
+    target_name = name
+    if not target_name and request.method == "POST":
+        try:
+            body = await request.json()
+            if isinstance(body, dict) and body.get("name"):
+                target_name = str(body["name"])
+        except Exception:
+            pass
+    return pi_audio.connect_bluetooth(target_name)
+
+
 @app.api_route("/api/patrol/mode", methods=["GET", "POST"])
 async def api_patrol_mode(request: Request, mode: Optional[str] = None):
     global patrol_mode
