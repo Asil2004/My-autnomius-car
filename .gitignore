@@ -24,6 +24,7 @@ desktop_cyd_robot/
 # Frontend & Mobile Builds
 frontend/node_modules/
 frontend/dist/
+frontend/android/
 phone_screen.png
 .gemini/
 CP210x_driver/
