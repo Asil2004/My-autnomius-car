@@ -808,19 +808,25 @@ export const RobotProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const sendRadioAudio = useCallback(
     async (audio: string, mime: string, ms: number): Promise<boolean> => {
-      let delivered = gatewayWsService.sendWsJson({ type: 'radio', audio, mime, ms });
+      let delivered = false;
       const gw = getGatewayBase();
-      if (!delivered && gw) {
+      if (gw) {
         try {
           const resp = await fetch(`${gw}/api/radio`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ audio, mime, ms })
           });
-          if (resp.ok) delivered = true;
+          if (resp.ok) {
+            const j = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
+            if (!j || j.ok !== false) delivered = true;
+          }
         } catch {
           /* ignore */
         }
+      }
+      if (!delivered) {
+        delivered = gatewayWsService.sendWsJson({ type: 'radio', audio, mime, ms });
       }
       const robotId = watchedRobotId();
       if (robotId) {

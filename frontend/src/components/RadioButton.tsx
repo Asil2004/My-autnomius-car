@@ -13,7 +13,15 @@ export const RadioButton: React.FC = () => {
   const [state, setState] = useState<'idle' | 'rec' | 'sending'>('idle');
   const [secs, setSecs] = useState(0);
   const [errHint, setErrHint] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const pressAtRef = useRef(0);
+  const statusTimerRef = useRef<number | null>(null);
+
+  const showStatus = useCallback((msg: string) => {
+    setStatusMsg(msg);
+    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setStatusMsg(null), 2500);
+  }, []);
 
   const isInsecureHttp =
     typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia);
@@ -32,14 +40,17 @@ export const RadioButton: React.FC = () => {
     setState('sending');
     const clip = await rec.stop().catch(() => null);
     if (!clip) {
+      addLog('SYSTEM', 'warn', 'Ratsiya: juda qisqa (<0.5s), bosib turib gapiring');
+      showStatus('Juda qisqa');
       setState('idle');
       return;
     }
     const ok = await sendRadioAudio(clip.audio, clip.mime, clip.ms);
     tacticalAudio.playClick();
+    showStatus(ok ? 'YUBORILDI ✓' : 'YUBORILMADI');
     addLog('SYSTEM', ok ? 'success' : 'error', ok ? `Ratsiya Pi 5 ga yuborildi (${(clip.ms / 1000).toFixed(1)} s)` : "Ratsiya yuborilmadi (aloqa yo'q)");
     setState('idle');
-  }, [addLog, sendRadioAudio]);
+  }, [addLog, sendRadioAudio, showStatus]);
 
   const begin = useCallback(async () => {
     if (recRef.current || state === 'sending') return;
@@ -101,7 +112,13 @@ export const RadioButton: React.FC = () => {
     if (Date.now() - pressAtRef.current > 350) void finish();
   };
 
-  useEffect(() => () => recRef.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      recRef.current?.cancel();
+      if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    },
+    []
+  );
 
   return (
     <button
@@ -138,6 +155,8 @@ export const RadioButton: React.FC = () => {
           ? 'Yuborilmoqda…'
           : isInsecureHttp
           ? 'RATSIYA (HTTPS)'
+          : statusMsg
+          ? statusMsg
           : errHint
           ? `RATSIYA (${errHint})`
           : 'RATSIYA'}

@@ -56,6 +56,10 @@ class PiAudioPlayer:
 
         self._radio_queue: "queue.Queue[tuple[str, str]]" = queue.Queue(maxsize=12)
         self._radio_playing = False
+        self._radio_count = 0
+        self._last_radio_bytes = 0
+        self._last_radio_mime: Optional[str] = None
+        self._last_radio_at: Optional[float] = None
         self._radio_thread = threading.Thread(target=self._radio_worker, daemon=True)
         self._radio_thread.start()
 
@@ -367,14 +371,17 @@ class PiAudioPlayer:
         self._stop_proc(proc)
 
     def play_radio(self, audio_b64: str, mime: str = "audio/webm") -> bool:
-        if not audio_b64 or len(audio_b64) > 500_000:
+        if not audio_b64 or len(audio_b64) > 2_500_000:
             self._last_error = "Ratsiya audio bo'sh yoki hajmi katta"
+            print(f"[RADIO] rad etildi: len={len(audio_b64) if audio_b64 else 0} mime={mime}")
             return False
         try:
             self._radio_queue.put_nowait((audio_b64, str(mime or "audio/webm")))
+            print(f"[RADIO] navbatga qo'yildi: len={len(audio_b64)} mime={mime}")
             return True
         except queue.Full:
             self._last_error = "Ratsiya navbati to'ldi"
+            print("[RADIO] navbat to'ldi")
             return False
 
     def _run_play(self, cmd: list[str], env: dict[str, str], timeout: int = 25) -> bool:
@@ -395,6 +402,9 @@ class PiAudioPlayer:
                 raw = base64.b64decode(audio_b64, validate=False)
                 if not raw:
                     continue
+                self._last_radio_bytes = len(raw)
+                self._last_radio_mime = mime
+                self._last_radio_at = time.time()
                 base_mime = mime.split(";", 1)[0].strip().lower()
                 ext = MIME_EXT_MAP.get(base_mime, ".webm")
                 fd, in_path = tempfile.mkstemp(prefix="qalqon_radio_", suffix=ext)
@@ -429,18 +439,28 @@ class PiAudioPlayer:
                             self._last_error = f"ffmpeg: {res.stderr.strip()}"
                     if decoded and self._run_play(self._play_cmd(player, wav_path, sink), env, timeout=25):
                         self._last_error = None
+                        self._radio_count += 1
+                        print(f"[RADIO] played OK ({len(raw)} bytes, {mime} -> {sink})")
                         continue
 
                 if shutil.which("ffplay"):
                     if self._run_play(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", in_path], env, timeout=25):
                         self._last_error = None
+                        self._radio_count += 1
+                        print(f"[RADIO] played OK via ffplay ({len(raw)} bytes)")
                 elif shutil.which("mpv"):
                     if self._run_play(["mpv", "--no-video", "--really-quiet", in_path], env, timeout=25):
                         self._last_error = None
+                        self._radio_count += 1
+                        print(f"[RADIO] played OK via mpv ({len(raw)} bytes)")
                 elif player:
                     self._last_error = "ffmpeg o'rnatilmagan: ratsiya audioni decode qilib bo'lmadi"
+                    print(f"[RADIO] error: {self._last_error}")
+                elif self._last_error:
+                    print(f"[RADIO] error: {self._last_error}")
             except Exception as e:
                 self._last_error = f"Ratsiya xato: {e}"
+                print(f"[RADIO] error: {self._last_error}")
             finally:
                 self._radio_playing = False
                 for p in (in_path, wav_path):
@@ -463,6 +483,10 @@ class PiAudioPlayer:
             "siren_tone": self._siren_tone,
             "radio_playing": self._radio_playing,
             "radio_queued": self._radio_queue.qsize(),
+            "radio_count": self._radio_count,
+            "last_radio_bytes": self._last_radio_bytes,
+            "last_radio_mime": self._last_radio_mime,
+            "last_radio_at": self._last_radio_at,
             "last_error": self._last_error,
         }
 

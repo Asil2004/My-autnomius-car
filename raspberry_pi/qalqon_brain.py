@@ -628,10 +628,11 @@ async def api_radio_play(request: Request):
         return JSONResponse(status_code=400, content={"ok": False, "message": "Noto'g'ri JSON"})
     audio = str((body or {}).get("audio", ""))
     mime = str((body or {}).get("mime", "audio/webm"))
-    if not audio or len(audio) > 500_000:
+    if not audio or len(audio) > 2_500_000:
         return JSONResponse(status_code=400, content={"ok": False, "message": "Audio bo'sh yoki juda katta"})
     ok = pi_audio.play_radio(audio, mime) if pi_audio else False
-    return {"ok": ok}
+    err = None if ok else (pi_audio.get_status().get("last_error") if pi_audio else "pi_audio yo'q")
+    return {"ok": ok, "error": err}
 
 
 @app.get("/api/audio/status")
@@ -824,7 +825,8 @@ async def websocket_telemetry(ws: WebSocket):
                 elif m_type == "speed" or "speed" in data:
                     spd = remote.cap_speed(src, int(data.get("speed", 2)))
                     arduino.set_speed(spd)
-            except Exception:
+            except Exception as e:
+                print(f"[WS] recv xato: {e}")
                 break
 
     try:
