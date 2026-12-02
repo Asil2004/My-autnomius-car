@@ -15,7 +15,7 @@ echo "Loyiha manzili: $REPO_DIR"
 
 echo "[1/4] Tizim paketlari va kutubxonalar o'rnatilmoqda..."
 apt-get update
-apt-get install -y python3 python3-pip python3-venv git v4l-utils libgl1-mesa-glx libglib2.0-0 dnsmasq
+apt-get install -y python3 python3-pip python3-venv git openssl v4l-utils libgl1-mesa-glx libglib2.0-0 dnsmasq
 apt-get install -y ffmpeg pulseaudio-utils alsa-utils pipewire pipewire-bin pipewire-pulse wireplumber libspa-0.2-bluetooth || true
 
 usermod -aG dialout,video "$ACTUAL_USER" || true
@@ -60,6 +60,7 @@ ExecStartPre=/bin/bash -c "chmod 666 /dev/ttyACM* /dev/ttyUSB* /dev/video* 2>/de
 ExecStart=/bin/bash $SCRIPT_DIR/start_brain.sh
 Restart=always
 RestartSec=3
+TimeoutStopSec=5
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1

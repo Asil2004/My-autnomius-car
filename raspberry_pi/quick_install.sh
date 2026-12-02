@@ -16,7 +16,7 @@ echo -e "${BLUE}================================================================
 
 echo -e "${YELLOW}[1/5] Tizim paketlari o'rnatilmoqda...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y git curl wget python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt ffmpeg pulseaudio-utils alsa-utils pipewire pipewire-bin pipewire-pulse wireplumber libspa-0.2-bluetooth 2>/dev/null || true
+sudo apt-get install -y git curl wget openssl python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt ffmpeg pulseaudio-utils alsa-utils pipewire pipewire-bin pipewire-pulse wireplumber libspa-0.2-bluetooth 2>/dev/null || true
 
 echo -e "${YELLOW}[2/5] Qalqon loyihasi yuklanmoqda (GitHub)...${NC}"
 cd "$HOME"
@@ -62,6 +62,7 @@ ExecStartPre=/bin/bash -c "chmod 666 /dev/ttyACM* /dev/ttyUSB* /dev/video* 2>/de
 ExecStart=/bin/bash $HOME/My-autnomius-car/raspberry_pi/start_brain.sh
 Restart=always
 RestartSec=3
+TimeoutStopSec=5
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1

@@ -392,11 +392,126 @@ class PiAudioPlayer:
             return False
         return True
 
+    _RNG = np.random.default_rng()
+
+    @classmethod
+    def _radio_noise(
+        cls,
+        seconds: float,
+        sr: int = SAMPLE_RATE,
+        low_hz: float = 1500.0,
+        high_hz: float = 3600.0,
+    ) -> np.ndarray:
+        n = max(1, int(round(seconds * sr)))
+        white = cls._RNG.standard_normal(n)
+        spec = np.fft.rfft(white)
+        freqs = np.fft.rfftfreq(n, 1.0 / sr)
+        spec[(freqs < low_hz) | (freqs > high_hz)] = 0.0
+        bp = np.fft.irfft(spec, n=n)
+        peak = float(np.max(np.abs(bp))) or 1.0
+        return bp / peak
+
+    @classmethod
+    def _squelch_burst(cls, seconds: float = 0.12, sr: int = SAMPLE_RATE) -> np.ndarray:
+        bp = cls._radio_noise(seconds, sr, low_hz=1400.0, high_hz=3800.0)
+        n = len(bp)
+        t = np.arange(n, dtype=np.float64) / sr
+        env = np.exp(-4.5 * t)
+        fade_in = min(int(0.004 * sr), n)
+        if fade_in > 1:
+            env[:fade_in] *= np.linspace(0.0, 1.0, fade_in)
+        return bp * env * 0.34
+
+    @staticmethod
+    def _roger_beep(sr: int = SAMPLE_RATE) -> np.ndarray:
+        parts: list[np.ndarray] = []
+        gap = np.zeros(int(round(0.018 * sr)), dtype=np.float64)
+        tone_n = int(round(0.075 * sr))
+        t = np.arange(tone_n, dtype=np.float64) / sr
+        fade_n = min(int(round(0.008 * sr)), tone_n // 3)
+        env = np.ones(tone_n, dtype=np.float64)
+        if fade_n > 1:
+            ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n)))
+            env[:fade_n] *= ramp
+            env[-fade_n:] *= ramp[::-1]
+        for idx, freq in enumerate((1200.0, 1600.0)):
+            if idx > 0:
+                parts.append(gap)
+            angle = 2.0 * np.pi * freq * t
+            sig = np.sin(angle) + 0.25 * np.sin(3.0 * angle)
+            peak = float(np.max(np.abs(sig))) or 1.0
+            parts.append((sig / peak) * env * 0.30)
+        return np.concatenate(parts)
+
+    @classmethod
+    def _apply_walkie_talkie_fx(cls, mono_wav_path: str, out_stereo_wav_path: str) -> bool:
+        try:
+            with wave.open(mono_wav_path, "rb") as wf:
+                nframes = wf.getnframes()
+                sr = wf.getframerate() or SAMPLE_RATE
+                nch = wf.getnchannels()
+                sw = wf.getsampwidth()
+                raw = wf.readframes(nframes)
+            if not raw or sw != 2:
+                return False
+            arr = np.frombuffer(raw, dtype=np.int16)
+            if nch > 1:
+                arr = arr.reshape(-1, nch).mean(axis=1)
+            if len(arr) == 0:
+                return False
+
+            voice = arr.astype(np.float64) / 32768.0
+            voice = np.tanh(voice * 2.2) / np.tanh(2.2)
+            v_peak = float(np.max(np.abs(voice)))
+            if v_peak > 0.01:
+                voice = (voice / v_peak) * 0.50
+
+            hiss = cls._radio_noise(len(voice) / sr, sr, low_hz=1800.0, high_hz=3600.0)
+            if len(hiss) > len(voice):
+                hiss = hiss[: len(voice)]
+            elif len(hiss) < len(voice):
+                hiss = np.pad(hiss, (0, len(voice) - len(hiss)))
+            voice_with_hiss = voice + hiss * 0.025
+
+            combined = np.concatenate([
+                cls._squelch_burst(0.12, sr),
+                cls._radio_noise(0.03, sr, low_hz=1800.0, high_hz=3600.0) * 0.025,
+                voice_with_hiss,
+                cls._radio_noise(0.04, sr, low_hz=1800.0, high_hz=3600.0) * 0.025,
+                cls._roger_beep(sr),
+                cls._squelch_burst(0.15, sr),
+            ])
+            c_peak = float(np.max(np.abs(combined))) or 1.0
+            if c_peak > 0.52:
+                combined = combined * (0.52 / c_peak)
+
+            fade_n = min(int(round(0.005 * sr)), len(combined) // 10)
+            if fade_n > 1:
+                ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n)))
+                combined[:fade_n] *= ramp
+                combined[-fade_n:] *= ramp[::-1]
+
+            mono_i16 = np.int16(np.clip(combined, -1.0, 1.0) * 32767)
+            stereo = np.ascontiguousarray(np.column_stack((mono_i16, mono_i16)), dtype=np.int16)
+
+            tmp_out = f"{out_stereo_wav_path}.tmp.wav"
+            with wave.open(tmp_out, "wb") as wf_out:
+                wf_out.setnchannels(2)
+                wf_out.setsampwidth(2)
+                wf_out.setframerate(sr)
+                wf_out.writeframes(stereo.tobytes())
+            os.replace(tmp_out, out_stereo_wav_path)
+            return True
+        except Exception as e:
+            print(f"[RADIO] FX xato: {e}")
+            return False
+
     def _radio_worker(self) -> None:
         while True:
             audio_b64, mime = self._radio_queue.get()
             self._radio_playing = True
             in_path: Optional[str] = None
+            mono_wav_path: Optional[str] = None
             wav_path: Optional[str] = None
             try:
                 raw = base64.b64decode(audio_b64, validate=False)
@@ -417,27 +532,41 @@ class PiAudioPlayer:
                 player = self._find_wav_player()
 
                 if ffmpeg and player and player != "ffplay":
+                    fd_m, mono_wav_path = tempfile.mkstemp(prefix="qalqon_radio_mono_", suffix=".wav")
+                    os.close(fd_m)
                     fd_w, wav_path = tempfile.mkstemp(prefix="qalqon_radio_", suffix=".wav")
                     os.close(fd_w)
                     decoded = False
                     for af_args in (
-                        ["-af", "highpass=f=350,lowpass=f=3200,volume=1.8,acompressor=threshold=-18dB:ratio=4:makeup=2,alimiter=limit=0.55"],
-                        ["-af", "highpass=f=350,lowpass=f=3200,volume=1.6"],
+                        ["-af", "highpass=f=420,lowpass=f=2900,equalizer=f=1700:width_type=q:width=1.1:g=6,acompressor=threshold=-20dB:ratio=6:makeup=2"],
+                        ["-af", "highpass=f=420,lowpass=f=2900"],
                         [],
                     ):
                         res = subprocess.run(
-                            [ffmpeg, "-y", "-loglevel", "error", "-i", in_path, *af_args, "-ar", "44100", "-ac", "2", wav_path],
+                            [ffmpeg, "-y", "-loglevel", "error", "-i", in_path, *af_args, "-ar", "44100", "-ac", "1", mono_wav_path],
                             env=env,
                             capture_output=True,
                             text=True,
                             timeout=12,
                         )
-                        if res.returncode == 0 and os.path.isfile(wav_path) and os.path.getsize(wav_path) > 44:
+                        if res.returncode == 0 and os.path.isfile(mono_wav_path) and os.path.getsize(mono_wav_path) > 44:
                             decoded = True
                             break
                         if res.stderr.strip():
                             self._last_error = f"ffmpeg: {res.stderr.strip()}"
-                    if decoded and self._run_play(self._play_cmd(player, wav_path, sink), env, timeout=25):
+
+                    ready = decoded and self._apply_walkie_talkie_fx(mono_wav_path, wav_path)
+                    if decoded and not ready:
+                        res2 = subprocess.run(
+                            [ffmpeg, "-y", "-loglevel", "error", "-i", mono_wav_path, "-ar", "44100", "-ac", "2", wav_path],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=12,
+                        )
+                        ready = res2.returncode == 0 and os.path.isfile(wav_path) and os.path.getsize(wav_path) > 44
+
+                    if ready and self._run_play(self._play_cmd(player, wav_path, sink), env, timeout=25):
                         self._last_error = None
                         self._radio_count += 1
                         print(f"[RADIO] played OK ({len(raw)} bytes, {mime} -> {sink})")
@@ -463,7 +592,7 @@ class PiAudioPlayer:
                 print(f"[RADIO] error: {self._last_error}")
             finally:
                 self._radio_playing = False
-                for p in (in_path, wav_path):
+                for p in (in_path, mono_wav_path, wav_path):
                     if p and os.path.isfile(p):
                         try:
                             os.remove(p)
