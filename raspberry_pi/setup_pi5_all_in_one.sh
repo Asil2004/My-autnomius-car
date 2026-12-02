@@ -16,7 +16,7 @@ echo "Loyiha manzili: $REPO_DIR"
 echo "[1/4] Tizim paketlari va kutubxonalar o'rnatilmoqda..."
 apt-get update
 apt-get install -y python3 python3-pip python3-venv git v4l-utils libgl1-mesa-glx libglib2.0-0 dnsmasq
-apt-get install -y ffmpeg pulseaudio-utils alsa-utils || true
+apt-get install -y ffmpeg pulseaudio-utils alsa-utils pipewire pipewire-bin pipewire-pulse wireplumber libspa-0.2-bluetooth || true
 
 usermod -aG dialout,video "$ACTUAL_USER" || true
 
@@ -33,6 +33,15 @@ pip3 install --break-system-packages -r "$SCRIPT_DIR/requirements.txt" 2>/dev/nu
 
 echo "[3/4] qalqon-core.service (24/7 systemd) o'rnatilmoqda..."
 loginctl enable-linger "$ACTUAL_USER" 2>/dev/null || true
+mkdir -p /etc/wireplumber/wireplumber.conf.d
+tee /etc/wireplumber/wireplumber.conf.d/51-headless-bluez.conf > /dev/null << 'WPEOF'
+wireplumber.profiles = {
+  main = {
+    support.logind = disabled
+    monitor.bluez.seat-monitoring = disabled
+  }
+}
+WPEOF
 ACTUAL_UID="$(id -u "$ACTUAL_USER")"
 systemctl disable --now qalqon-hub qalqon-camera 2>/dev/null || true
 rm -f /etc/systemd/system/qalqon-hub.service /etc/systemd/system/qalqon-camera.service

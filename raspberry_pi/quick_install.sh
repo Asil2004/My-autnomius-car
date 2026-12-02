@@ -16,7 +16,7 @@ echo -e "${BLUE}================================================================
 
 echo -e "${YELLOW}[1/5] Tizim paketlari o'rnatilmoqda...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y git curl wget python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt ffmpeg pulseaudio-utils alsa-utils 2>/dev/null || true
+sudo apt-get install -y git curl wget python3-pip python3-dev python3-serial python3-numpy python3-opencv python3-websockets python3-fastapi python3-uvicorn python3-psutil python3-httpx python3-paho-mqtt ffmpeg pulseaudio-utils alsa-utils pipewire pipewire-bin pipewire-pulse wireplumber libspa-0.2-bluetooth 2>/dev/null || true
 
 echo -e "${YELLOW}[2/5] Qalqon loyihasi yuklanmoqda (GitHub)...${NC}"
 cd "$HOME"
@@ -36,6 +36,15 @@ bash "$HOME/My-autnomius-car/raspberry_pi/fix_wifi_permanent.sh" 2>/dev/null || 
 
 echo -e "${YELLOW}[4/5] 24/7 systemd servisi (qalqon-core) o'rnatilmoqda...${NC}"
 sudo loginctl enable-linger "$USER" 2>/dev/null || true
+sudo mkdir -p /etc/wireplumber/wireplumber.conf.d
+sudo tee /etc/wireplumber/wireplumber.conf.d/51-headless-bluez.conf > /dev/null << 'WPEOF'
+wireplumber.profiles = {
+  main = {
+    support.logind = disabled
+    monitor.bluez.seat-monitoring = disabled
+  }
+}
+WPEOF
 USER_UID="$(id -u)"
 sudo mkdir -p /etc/qalqon
 sudo chown -R "$USER:$USER" /etc/qalqon

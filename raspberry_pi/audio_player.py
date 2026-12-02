@@ -60,14 +60,22 @@ class PiAudioPlayer:
         self._radio_thread.start()
 
         if os.name == "posix":
-            threading.Thread(target=self._boot_connect, daemon=True).start()
+            threading.Thread(target=self._bt_monitor_loop, daemon=True).start()
 
-    def _boot_connect(self) -> None:
+    def _bt_monitor_loop(self) -> None:
         time.sleep(1.5)
-        try:
-            self.connect_bluetooth()
-        except Exception as e:
-            self._last_error = f"BT auto-connect: {e}"
+        while True:
+            try:
+                env = self._audio_env()
+                sink = self._find_bt_sink(env)
+                if sink:
+                    if self._active_sink != sink:
+                        self._prepare_sink(env)
+                else:
+                    self.connect_bluetooth()
+            except Exception as e:
+                self._last_error = f"BT auto-connect: {e}"
+            time.sleep(10.0)
 
     @staticmethod
     def _audio_env() -> dict[str, str]:
@@ -185,7 +193,9 @@ class PiAudioPlayer:
                             text=True,
                             timeout=10,
                         )
-                        if r2.returncode != 0 and cmd == "connect":
+                        if r2.returncode == 0 and cmd == "connect":
+                            self._last_error = None
+                        elif r2.returncode != 0 and cmd == "connect":
                             msg = (r2.stderr or r2.stdout or "").strip()
                             if msg:
                                 self._last_error = f"BT connect ({mac}): {msg}"
