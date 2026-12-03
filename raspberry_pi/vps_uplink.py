@@ -12,6 +12,7 @@ Robot (4G SIM-karta yoki Wi-Fi da) bitta chiquvchi WSS (443-port) orqali VPS ga 
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -93,12 +94,16 @@ ROBOT_TOKEN = (str(_pi_cfg.get("vps_token") or "").strip() or os.environ.get("QA
 LOCAL_HUB_URL = os.environ.get("QALQON_LOCAL_HUB", "http://127.0.0.1:8000").rstrip("/")
 LOCAL_PTZ_URL = os.environ.get("QALQON_LOCAL_PTZ", "http://127.0.0.1:8090").rstrip("/")
 
-PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "6"))
-WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "8"))
-PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "480"))
-PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "52"))
-TELEM_HZ = float(os.environ.get("TELEM_UPLINK_HZ", "2.5"))
-MAX_SEND_QUEUE_BYTES = int(os.environ.get("UPLINK_MAX_SEND_QUEUE", "131072"))  # 128 KB
+PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "4"))
+WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "12"))
+PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "384"))
+PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "42"))
+WEBCAM_MAX_WIDTH = int(os.environ.get("WEBCAM_UPLINK_MAX_WIDTH", "480"))
+WEBCAM_JPEG_QUALITY = int(os.environ.get("WEBCAM_UPLINK_QUALITY", "45"))
+TELEM_HZ = float(os.environ.get("TELEM_UPLINK_HZ", "2.0"))
+WEBCAM_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_WEBCAM_MAX_QUEUE", "40960"))  # 40 KB (ustuvor)
+PTZ_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_PTZ_MAX_QUEUE", "18432"))        # 18 KB (webcam ga yo'l beradi)
+_CL_RE = re.compile(rb"content-length:\s*(\d+)", re.IGNORECASE)
 
 
 def build_ws_url(raw: str) -> str:
@@ -129,7 +134,7 @@ def _configure_low_latency_socket(ws) -> None:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         tcp_notsent = getattr(socket, "TCP_NOTSENT_LOWAT", None)
         if tcp_notsent is not None:
-            sock.setsockopt(socket.IPPROTO_TCP, tcp_notsent, 65536)
+            sock.setsockopt(socket.IPPROTO_TCP, tcp_notsent, 32768)
     except Exception:
         pass
 
@@ -154,9 +159,9 @@ def _get_send_queue_bytes(ws) -> int:
     return total
 
 
-def downscale_ptz_jpeg(jpg_bytes: bytes) -> bytes:
-    """1920x3240 (3-linza) kadrni VPS tarmoqqa moslab yengillashtiradi."""
-    if not HAS_CV2 or PTZ_MAX_WIDTH <= 0:
+def downscale_jpeg(jpg_bytes: bytes, max_width: int, quality: int, passthrough_bytes: int) -> bytes:
+    """JPEG kadrni VPS/4G tarmoqqa moslab ixchamlashtiradi."""
+    if not HAS_CV2 or max_width <= 0:
         return jpg_bytes
     try:
         arr = np.frombuffer(jpg_bytes, dtype=np.uint8)
@@ -164,15 +169,23 @@ def downscale_ptz_jpeg(jpg_bytes: bytes) -> bytes:
         if img is None:
             return jpg_bytes
         h, w = img.shape[:2]
-        if w <= PTZ_MAX_WIDTH and len(jpg_bytes) <= 45000:
+        if w <= max_width and len(jpg_bytes) <= passthrough_bytes:
             return jpg_bytes
-        if w > PTZ_MAX_WIDTH:
-            nh = max(1, int(round(h * PTZ_MAX_WIDTH / w)))
-            img = cv2.resize(img, (PTZ_MAX_WIDTH, nh), interpolation=cv2.INTER_LINEAR)
-        ok, out = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), PTZ_JPEG_QUALITY])
+        if w > max_width:
+            nh = max(1, int(round(h * max_width / w)))
+            img = cv2.resize(img, (max_width, nh), interpolation=cv2.INTER_LINEAR)
+        ok, out = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
         return out.tobytes() if ok else jpg_bytes
     except Exception:
         return jpg_bytes
+
+
+def downscale_ptz_jpeg(jpg_bytes: bytes) -> bytes:
+    return downscale_jpeg(jpg_bytes, PTZ_MAX_WIDTH, PTZ_JPEG_QUALITY, 32000)
+
+
+def downscale_webcam_jpeg(jpg_bytes: bytes) -> bytes:
+    return downscale_jpeg(jpg_bytes, WEBCAM_MAX_WIDTH, WEBCAM_JPEG_QUALITY, 16000)
 
 
 async def safe_emergency_stop(http: httpx.AsyncClient):
@@ -266,11 +279,11 @@ async def run_uplink_session(ws_url: str):
         async with send_lock:
             await ws.send(data)
 
-    async def safe_send_video(ws, data) -> bool:
-        if _get_send_queue_bytes(ws) > MAX_SEND_QUEUE_BYTES:
+    async def safe_send_video(ws, data, max_queue: int) -> bool:
+        if _get_send_queue_bytes(ws) > max_queue:
             return False
         async with send_lock:
-            if _get_send_queue_bytes(ws) > MAX_SEND_QUEUE_BYTES:
+            if _get_send_queue_bytes(ws) > max_queue:
                 return False
             await ws.send(data)
             return True
@@ -279,7 +292,7 @@ async def run_uplink_session(ws_url: str):
         async with websockets.connect(
             ws_url,
             compression=None,
-            write_limit=65536,
+            write_limit=32768,
             ping_interval=20,
             ping_timeout=20,
             max_size=4 * 1024 * 1024,
@@ -288,40 +301,68 @@ async def run_uplink_session(ws_url: str):
             print(f"[UPLINK] VPS ga ulandi ({ROBOT_ID}) -> {RAW_VPS_URL}")
 
             async def webcam_video_task():
-                interval = 1.0 / max(1.0, WEBCAM_FPS)
-                last_raw: bytes | None = None
+                min_interval = 1.0 / max(1.0, WEBCAM_FPS)
+                last_sent = 0.0
                 while True:
-                    t0 = time.monotonic()
-                    if _get_send_queue_bytes(ws) > MAX_SEND_QUEUE_BYTES:
-                        await asyncio.sleep(min(interval, 0.08))
-                        continue
                     try:
-                        rw = await http.get(f"{LOCAL_HUB_URL}/webcam/snapshot.jpg", timeout=1.5)
-                        if rw.status_code == 200 and rw.content:
-                            if rw.content != last_raw:
-                                if await safe_send_video(ws, CH_WEBCAM_JPEG + rw.content):
-                                    last_raw = rw.content
-                        else:
-                            await asyncio.sleep(1.5)
+                        async with http.stream(
+                            "GET",
+                            f"{LOCAL_HUB_URL}/webcam/stream",
+                            timeout=httpx.Timeout(connect=3.0, read=10.0, write=3.0, pool=3.0),
+                        ) as resp:
+                            if resp.status_code != 200:
+                                await asyncio.sleep(1.0)
+                                continue
+                            buf = bytearray()
+                            async for chunk in resp.aiter_bytes(chunk_size=16384):
+                                if not chunk:
+                                    continue
+                                buf.extend(chunk)
+                                if len(buf) > 1048576:
+                                    del buf[:-65536]
+                                latest_jpg: bytes | None = None
+                                while True:
+                                    hdr_end = buf.find(b"\r\n\r\n")
+                                    if hdr_end < 0:
+                                        break
+                                    m = _CL_RE.search(buf[:hdr_end])
+                                    if not m:
+                                        del buf[: hdr_end + 4]
+                                        continue
+                                    clen = int(m.group(1))
+                                    start = hdr_end + 4
+                                    if len(buf) < start + clen:
+                                        break
+                                    latest_jpg = bytes(buf[start : start + clen])
+                                    del buf[: start + clen]
+                                if latest_jpg is None:
+                                    continue
+                                now = time.monotonic()
+                                if (now - last_sent) < min_interval:
+                                    continue
+                                if _get_send_queue_bytes(ws) > WEBCAM_MAX_SEND_QUEUE:
+                                    continue
+                                out = await asyncio.to_thread(downscale_webcam_jpeg, latest_jpg)
+                                if await safe_send_video(ws, CH_WEBCAM_JPEG + out, WEBCAM_MAX_SEND_QUEUE):
+                                    last_sent = now
+                    except asyncio.CancelledError:
+                        raise
                     except Exception:
-                        await asyncio.sleep(1.5)
-                    wait = interval - (time.monotonic() - t0)
-                    if wait > 0:
-                        await asyncio.sleep(wait)
+                        await asyncio.sleep(1.0)
 
             async def ptz_video_task():
                 interval = 1.0 / max(1.0, PTZ_FPS)
                 last_raw: bytes | None = None
                 while True:
                     t0 = time.monotonic()
-                    if _get_send_queue_bytes(ws) > MAX_SEND_QUEUE_BYTES:
-                        await asyncio.sleep(min(interval, 0.1))
+                    if _get_send_queue_bytes(ws) > PTZ_MAX_SEND_QUEUE:
+                        await asyncio.sleep(min(interval, 0.12))
                         continue
                     try:
                         r = await http.get(f"{LOCAL_PTZ_URL}/camera/snapshot.jpg", timeout=2.0)
                         if r.status_code == 200 and r.content and r.content != last_raw:
                             jpg = await asyncio.to_thread(downscale_ptz_jpeg, r.content)
-                            if await safe_send_video(ws, CH_PTZ_JPEG + jpg):
+                            if await safe_send_video(ws, CH_PTZ_JPEG + jpg, PTZ_MAX_SEND_QUEUE):
                                 last_raw = r.content
                     except Exception:
                         await asyncio.sleep(0.8)
