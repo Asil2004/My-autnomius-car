@@ -4,7 +4,7 @@ import type { MecanumCommand } from '../types/robot';
 import { FloatingPanel } from './FloatingPanel';
 import { PtzLensView } from './PtzLensView';
 import { PanoramaLensView } from './PanoramaLensView';
-import { ptzCameraService, LENS, CAMERA_ROTATED_180, type PtzLens } from '../services/ptzCameraService';
+import { ptzCameraService, resolveWebcamBase, LENS, CAMERA_ROTATED_180, type PtzLens } from '../services/ptzCameraService';
 import { camLinkSettings } from '../services/camLinkSettings';
 import {
   robotCamBroadcaster,
@@ -116,7 +116,14 @@ export const HUDView: React.FC = () => {
   const [activeCam, setActiveCam] = useState<CamId>('webcam');
   const [webcamOk, setWebcamOk] = useState(true);
   const [webcamNonce, setWebcamNonce] = useState(0);
+  const [ptzBase, setPtzBase] = useState(() => ptzCameraService.getBase());
+  useEffect(() => ptzCameraService.onBaseChange(setPtzBase), []);
   const gatewayBase = getGatewayBase();
+  const webcamBase = resolveWebcamBase(gatewayBase, ptzBase);
+
+  useEffect(() => {
+    setWebcamOk(true);
+  }, [webcamBase]);
 
   useEffect(() => {
     if (webcamOk) return;
@@ -650,9 +657,9 @@ export const HUDView: React.FC = () => {
       style={{ aspectRatio: '16 / 9' }}
     >
       {cam.id === 'webcam' ? (
-        gatewayBase && webcamOk ? (
+        webcamBase && webcamOk ? (
           <img
-            src={`${gatewayBase}/webcam/stream?r=${webcamNonce}`}
+            src={`${webcamBase}/webcam/stream?r=${webcamNonce}`}
             alt={cam.long}
             onError={() => setWebcamOk(false)}
             className="absolute inset-0 w-full h-full object-cover"
@@ -894,10 +901,10 @@ export const HUDView: React.FC = () => {
           >
             <div className="w-full h-full flex items-center justify-center px-6" style={zoomStyle}>
               {activeCam === 'webcam' ? (
-                gatewayBase && webcamOk ? (
+                webcamBase && webcamOk ? (
                   <img
                     key={webcamNonce}
-                    src={`${gatewayBase}/webcam/stream?r=${webcamNonce}`}
+                    src={`${webcamBase}/webcam/stream?r=${webcamNonce}`}
                     alt="USB Web Kamera"
                     onError={() => setWebcamOk(false)}
                     className="w-full h-full object-contain"

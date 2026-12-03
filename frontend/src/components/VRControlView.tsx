@@ -19,7 +19,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useRobot } from '../context/RobotContext';
-import { ptzCameraService, CAMERA_ROTATED_180, type PtzCameraStatus } from '../services/ptzCameraService';
+import { ptzCameraService, resolveWebcamBase, CAMERA_ROTATED_180, type PtzCameraStatus } from '../services/ptzCameraService';
 import { lensHub } from '../services/lensHub';
 import { tacticalAudio } from '../services/audioService';
 
@@ -239,11 +239,13 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
   // PTZ 3-linza statusiga obuna & USB Vebkamera oqimi (/webcam/stream)
+  const [ptzBase, setPtzBase] = useState(() => ptzCameraService.getBase());
+  useEffect(() => ptzCameraService.onBaseChange(setPtzBase), []);
   useEffect(() => ptzCameraService.subscribe(setPtzStatus), []);
   useEffect(() => lensHub.acquire(), []);
   useEffect(() => {
-    const gw = getGatewayBase();
-    if (!gw) {
+    const wb = resolveWebcamBase(getGatewayBase(), ptzBase);
+    if (!wb) {
       setWebcamReady(false);
       return;
     }
@@ -251,7 +253,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     img.crossOrigin = 'anonymous';
     img.onload = () => setWebcamReady(true);
     img.onerror = () => setWebcamReady(false);
-    img.src = `${gw}/webcam/stream?r=${webcamNonce}`;
+    img.src = `${wb}/webcam/stream?r=${webcamNonce}`;
     webcamImgRef.current = img;
     return () => {
       img.onload = null;
@@ -259,7 +261,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
       img.src = '';
       if (webcamImgRef.current === img) webcamImgRef.current = null;
     };
-  }, [getGatewayBase, webcamNonce]);
+  }, [getGatewayBase, ptzBase, webcamNonce]);
 
   // Meta Quest 2 WebXR qo'llab-quvvatlashini tekshirish
   useEffect(() => {

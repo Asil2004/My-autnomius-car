@@ -246,3 +246,20 @@ class PtzCameraService {
 }
 
 export const ptzCameraService = new PtzCameraService();
+
+export function resolveWebcamBase(gatewayBase: string, ptzBase: string): string {
+  const gw = (gatewayBase || '').trim().replace(/\/+$/, '');
+  if (gw) return gw;
+  const pb = (ptzBase || '').trim().replace(/\/+$/, '');
+  if (pb) {
+    const root = pb.replace(/\/camera$/i, '');
+    return root.replace(/:8090$/, ':8000');
+  }
+  try {
+    const savedIp = (localStorage.getItem('qalqon_pi_ip') || '').trim();
+    if (savedIp) return `http://${savedIp}:8000`;
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
