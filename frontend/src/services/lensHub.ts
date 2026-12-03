@@ -39,8 +39,13 @@ function indexOf(buf: Uint8Array, pat: Uint8Array, from = 0): number {
 
 export class LensHub {
   private readonly url: (gen: number) => string;
-  constructor(url: (gen: number) => string) {
+  private readonly subscribeBase?: (cb: () => void) => () => void;
+  constructor(
+    url: (gen: number) => string,
+    subscribeBase: ((cb: () => void) => () => void) | null = (cb) => ptzCameraService.onBaseChange(cb),
+  ) {
     this.url = url;
+    this.subscribeBase = subscribeBase ?? undefined;
   }
   private users = 0;
   private gen = 0;
@@ -68,8 +73,12 @@ export class LensHub {
     return f && performance.now() - f.t < STALL_MS ? f : null;
   }
 
+  forceRestart() {
+    if (this.users > 0) this.restart();
+  }
+
   private open() {
-    this.unsubBase = ptzCameraService.onBaseChange(() => this.restart());
+    this.unsubBase = this.subscribeBase ? this.subscribeBase(() => this.restart()) : null;
     // Kadr kelmay qolsa (kamera uzildi, server qayta ishga tushdi) ulanishni yangilash
     this.watchdog = window.setInterval(() => {
       const f = this.frame;
@@ -112,7 +121,9 @@ export class LensHub {
   }
 
   private async read(gen: number, ctrl: AbortController) {
-    const res = await fetch(this.url(gen), { signal: ctrl.signal, cache: 'no-store' });
+    const target = this.url(gen);
+    if (!target) return;
+    const res = await fetch(target, { signal: ctrl.signal, cache: 'no-store' });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const reader = res.body.getReader();
     let buf = new Uint8Array(0);

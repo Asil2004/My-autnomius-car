@@ -79,7 +79,7 @@ def _load_env_file(path: Path):
             k, v = s.split("=", 1)
             k = k.strip()
             v = v.strip().strip('"').strip("'")
-            if k and k not in os.environ:
+            if k and not os.environ.get(k):
                 os.environ[k] = v
     except Exception:
         pass
@@ -108,6 +108,8 @@ def load_pi_config() -> Dict[str, Any]:
             if isinstance(saved, dict):
                 for k in defaults:
                     if k in saved and saved[k] is not None:
+                        if k == "vps_token" and not str(saved[k]).strip() and defaults["vps_token"]:
+                            continue
                         defaults[k] = saved[k]
         except Exception as e:
             print(f"[Config] pi_config.json o'qishda xato: {e}")
@@ -155,7 +157,11 @@ def restart_vps_uplink_process():
         cfg = pi_config
         env["QALQON_VPS_URL"] = str(cfg.get("vps_url", "https://jarvis.nspi.uz"))
         env["QALQON_ROBOT_ID"] = str(cfg.get("robot_id", "QALQON-01"))
-        env["QALQON_ROBOT_TOKEN"] = str(cfg.get("vps_token", ""))
+        tok = str(cfg.get("vps_token") or "").strip() or env.get("QALQON_ROBOT_TOKEN", "").strip()
+        if tok:
+            env["QALQON_ROBOT_TOKEN"] = tok
+        else:
+            env.pop("QALQON_ROBOT_TOKEN", None)
         log_f = open("/tmp/uplink.log", "a", encoding="utf-8")
         subprocess.Popen([sys.executable, uplink_script], cwd=CURRENT_DIR, env=env, stdout=log_f, stderr=log_f, start_new_session=True)
         print("[Config] vps_uplink.py yangi sozlamalar bilan qayta ishga tushirildi.")

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useRobot } from '../context/RobotContext';
 import { ptzCameraService, resolveWebcamBase, CAMERA_ROTATED_180, type PtzCameraStatus } from '../services/ptzCameraService';
-import { lensHub } from '../services/lensHub';
+import { LensHub, lensHub } from '../services/lensHub';
 import { tacticalAudio } from '../services/audioService';
 
 // ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
   const [ptzStatus, setPtzStatus] = useState<PtzCameraStatus>(() => ptzCameraService.getStatus());
   const [webcamReady, setWebcamReady] = useState<boolean>(false);
   const [webcamNonce, setWebcamNonce] = useState<number>(0);
-  const webcamImgRef = useRef<HTMLImageElement | null>(null);
+  const webcamHubRef = useRef<LensHub | null>(null);
 
   const [xrSupported, setXrSupported] = useState<boolean>(false);
   const [xrChecking, setXrChecking] = useState<boolean>(true);
@@ -238,30 +238,42 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
 
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
-  // PTZ 3-linza statusiga obuna & USB Vebkamera oqimi (/webcam/stream)
+  // PTZ 3-linza statusiga obuna & USB Vebkamera oqimi (fetch + ImageBitmap orqali)
   const [ptzBase, setPtzBase] = useState(() => ptzCameraService.getBase());
   useEffect(() => ptzCameraService.onBaseChange(setPtzBase), []);
   useEffect(() => ptzCameraService.subscribe(setPtzStatus), []);
-  useEffect(() => lensHub.acquire(), []);
+
+  const gatewayBase = getGatewayBase();
+  const webcamBase = resolveWebcamBase(gatewayBase, ptzBase);
+  const streamInfoRef = useRef<{ webcamBase: string; ptzBase: string }>({ webcamBase: '', ptzBase: '' });
+  streamInfoRef.current = { webcamBase, ptzBase };
+
+  const needsPtz = camMode !== 'webcam';
+  // Faqat PTZ/Panorama rejimlarida PTZ oqimini ochish
   useEffect(() => {
-    const wb = resolveWebcamBase(getGatewayBase(), ptzBase);
-    if (!wb) {
+    if (!needsPtz) return;
+    return lensHub.acquire();
+  }, [needsPtz]);
+
+  // Faqat USB Webcam rejimida fetch+ImageBitmap (LensHub) oqimini ochish
+  useEffect(() => {
+    if (needsPtz || !webcamBase) {
+      webcamHubRef.current = null;
       setWebcamReady(false);
       return;
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => setWebcamReady(true);
-    img.onerror = () => setWebcamReady(false);
-    img.src = `${wb}/webcam/stream?r=${webcamNonce}`;
-    webcamImgRef.current = img;
+    const hub = new LensHub((gen) => `${webcamBase}/webcam/stream?r=${gen}`, null);
+    webcamHubRef.current = hub;
+    const release = hub.acquire();
+    const timer = window.setInterval(() => {
+      setWebcamReady(Boolean(hub.current()));
+    }, 600);
     return () => {
-      img.onload = null;
-      img.onerror = null;
-      img.src = '';
-      if (webcamImgRef.current === img) webcamImgRef.current = null;
+      window.clearInterval(timer);
+      release();
+      if (webcamHubRef.current === hub) webcamHubRef.current = null;
     };
-  }, [getGatewayBase, ptzBase, webcamNonce]);
+  }, [needsPtz, webcamBase, webcamNonce]);
 
   // Meta Quest 2 WebXR qo'llab-quvvatlashini tekshirish
   useEffect(() => {
@@ -296,13 +308,17 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     let hasVideo = false;
 
     if (mode === 'webcam') {
-      const wImg = webcamImgRef.current;
-      if (wImg && wImg.complete && wImg.naturalWidth > 0) {
-        const scale = Math.min(w / wImg.naturalWidth, videoH / wImg.naturalHeight);
-        const dw = wImg.naturalWidth * scale;
-        const dh = wImg.naturalHeight * scale;
-        ctx.drawImage(wImg, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
-        hasVideo = true;
+      const frame = webcamHubRef.current?.current() ?? null;
+      if (frame) {
+        const scale = Math.min(w / frame.width, videoH / frame.height);
+        const dw = frame.width * scale;
+        const dh = frame.height * scale;
+        try {
+          ctx.drawImage(frame.src, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+          hasVideo = true;
+        } catch {
+          /* kadr yopilgan bo'lishi mumkin */
+        }
       }
     } else {
       const frame = lensHub.current();
@@ -315,6 +331,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           const order = PANORAMA_ORDER.filter((l) => l < lenses);
           const gap = 4;
           const slotW = (w - gap * (order.length - 1)) / Math.max(1, order.length);
+          let drawn = false;
           order.forEach((lens, idx) => {
             const sy = sh * lens;
             const x0 = idx * (slotW + gap);
@@ -325,12 +342,17 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
             ctx.beginPath();
             ctx.rect(x0, videoTop, slotW, videoH);
             ctx.clip();
-            if (CAMERA_ROTATED_180) {
-              ctx.translate(x0 + slotW / 2, videoTop + videoH / 2);
-              ctx.rotate(Math.PI);
-              ctx.drawImage(frame.src, 0, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-            } else {
-              ctx.drawImage(frame.src, 0, sy, sw, sh, x0 + (slotW - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+            try {
+              if (CAMERA_ROTATED_180) {
+                ctx.translate(x0 + slotW / 2, videoTop + videoH / 2);
+                ctx.rotate(Math.PI);
+                ctx.drawImage(frame.src, 0, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+              } else {
+                ctx.drawImage(frame.src, 0, sy, sw, sh, x0 + (slotW - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+              }
+              drawn = true;
+            } catch {
+              /* kadr yopilgan bo'lishi mumkin */
             }
             ctx.restore();
             // Linza yorlig'i
@@ -340,7 +362,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
             ctx.font = 'bold 12px monospace';
             ctx.fillText(lens === 0 ? 'PTZ' : lens === 1 ? "O'NG" : 'CHAP', x0 + 16, videoTop + 23);
           });
-          hasVideo = true;
+          hasVideo = drawn;
         } else {
           const lensIdx = mode === 'ptz' ? 0 : mode === 'right' ? 1 : 2;
           if (lensIdx < lenses) {
@@ -349,30 +371,49 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
             const dw = sw * scale;
             const dh = sh * scale;
             ctx.save();
-            if (CAMERA_ROTATED_180) {
-              ctx.translate(w / 2, videoTop + videoH / 2);
-              ctx.rotate(Math.PI);
-              ctx.drawImage(frame.src, 0, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-            } else {
-              ctx.drawImage(frame.src, 0, sy, sw, sh, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+            try {
+              if (CAMERA_ROTATED_180) {
+                ctx.translate(w / 2, videoTop + videoH / 2);
+                ctx.rotate(Math.PI);
+                ctx.drawImage(frame.src, 0, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+              } else {
+                ctx.drawImage(frame.src, 0, sy, sw, sh, (w - dw) / 2, videoTop + (videoH - dh) / 2, dw, dh);
+              }
+              hasVideo = true;
+            } catch {
+              /* kadr yopilgan bo'lishi mumkin */
             }
             ctx.restore();
-            hasVideo = true;
           }
         }
       }
     }
 
     if (!hasVideo) {
+      const activeBase = mode === 'webcam' ? streamInfoRef.current.webcamBase : streamInfoRef.current.ptzBase;
+      const isMixedContent = typeof window !== 'undefined' && window.location.protocol === 'https:' && activeBase.startsWith('http://');
+      let title = mode === 'webcam' ? 'USB WEBCAM SIGNALI KUTILMOQDA...' : 'PTZ KAMERA SIGNALI KUTILMOQDA...';
+      let subtitle =
+        mode === 'webcam'
+          ? `${activeBase}/webcam/stream — Pi 5 ulanishini tekshiring`
+          : `${activeBase}/stream — PTZ kamera va Pi 5 ni tekshiring`;
+      if (!activeBase) {
+        title = 'KAMERA MANZILI KIRITILMAGAN';
+        subtitle = 'Sozlamalarda Pi 5 (https://10.214.90.132:8443) yoki VPS (jarvis.nspi.uz) ni kiriting';
+      } else if (isMixedContent) {
+        title = 'HTTPS BLOKLADI (MIXED CONTENT)';
+        subtitle = "HTTPS sahifadan HTTP kameraga ulanib bo'lmaydi — Pi 5 (:8443) yoki jarvis.nspi.uz dan kiring";
+      }
+
       ctx.fillStyle = '#0b1222';
       ctx.fillRect(0, videoTop, w, videoH);
       ctx.fillStyle = '#64748b';
       ctx.font = 'bold 22px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('KAMERA SIGNALI KUTILMOQDA...', w / 2, videoTop + videoH / 2 - 10);
+      ctx.fillText(title, w / 2, videoTop + videoH / 2 - 10);
       ctx.fillStyle = '#94a3b8';
       ctx.font = '14px monospace';
-      ctx.fillText('Raspberry Pi 5 VPS ga ulanganini va PTZ kamera yoqilganini tekshiring', w / 2, videoTop + videoH / 2 + 20);
+      ctx.fillText(subtitle, w / 2, videoTop + videoH / 2 + 20);
       ctx.textAlign = 'left';
     }
 
@@ -909,7 +950,11 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           lastTexUpdate = time;
           renderCompositeFrame(texCtx, TEX_W, TEX_H);
           gl.bindTexture(gl.TEXTURE_2D, tex);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texCanvas);
+          try {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texCanvas);
+          } catch {
+            /* WebGL tekstura yangilanishida vaqtinchalik xato */
+          }
         }
 
         // 3. Stereo (Chap ko'z + O'ng ko'z) 3D Render
@@ -1212,6 +1257,8 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
             type="button"
             onClick={() => {
               setWebcamNonce((n) => n + 1);
+              webcamHubRef.current?.forceRestart();
+              lensHub.forceRestart();
               void ptzCameraService.refresh();
             }}
             className="p-1 rounded bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"

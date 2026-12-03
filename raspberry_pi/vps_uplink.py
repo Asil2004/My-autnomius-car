@@ -59,7 +59,7 @@ def load_env_file(path: str):
                 k, v = s.split("=", 1)
                 k = k.strip()
                 v = v.strip().strip('"').strip("'")
-                if k and k not in os.environ:
+                if k and not os.environ.get(k):
                     os.environ[k] = v
     except Exception:
         pass
@@ -79,7 +79,7 @@ if _cfg_path.is_file():
 
 RAW_VPS_URL = str(_pi_cfg.get("vps_url") or os.environ.get("QALQON_VPS_URL", "") or "https://jarvis.nspi.uz").strip()
 ROBOT_ID = str(_pi_cfg.get("robot_id") or os.environ.get("QALQON_ROBOT_ID", "QALQON-01") or "QALQON-01").strip()
-ROBOT_TOKEN = str(_pi_cfg.get("vps_token") if _pi_cfg.get("vps_token") is not None else os.environ.get("QALQON_ROBOT_TOKEN", "")).strip()
+ROBOT_TOKEN = (str(_pi_cfg.get("vps_token") or "").strip() or os.environ.get("QALQON_ROBOT_TOKEN", "").strip())
 
 LOCAL_HUB_URL = os.environ.get("QALQON_LOCAL_HUB", "http://127.0.0.1:8000").rstrip("/")
 LOCAL_PTZ_URL = os.environ.get("QALQON_LOCAL_PTZ", "http://127.0.0.1:8090").rstrip("/")
