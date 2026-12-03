@@ -17,6 +17,7 @@ Endpointlar (prefix="/camera" bo'lsa):
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -50,7 +51,7 @@ def create_camera_router(
     stream: CameraStream,
     ptz: Optional[PTZController] = None,
     *,
-    fps: float = 15,
+    fps: float = float(os.getenv("CAMERA_FPS", "10")),
     ptz_lens: int = 0,
 ) -> APIRouter:
     """ptz_lens: ko'p linzali kamerada qaysi linza buriladi (0 dan boshlab)."""

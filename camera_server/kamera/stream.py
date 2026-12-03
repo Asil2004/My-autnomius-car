@@ -26,8 +26,8 @@ class CameraStream:
         self,
         rtsp_url: str,
         *,
-        jpeg_quality: int = 80,
-        max_width: Optional[int] = 1280,
+        jpeg_quality: int = 58,
+        max_width: Optional[int] = 640,
         reconnect_delay: float = 2.0,
         timeout_ms: int = 10000,
         lenses: int = 0,
@@ -141,7 +141,7 @@ class CameraStream:
                 self._jpeg[lens] = (fid, jpeg)
         return jpeg
 
-    def mjpeg(self, fps: float = 15.0, lens: Optional[int] = None) -> Iterator[bytes]:
+    def mjpeg(self, fps: float = 10.0, lens: Optional[int] = None) -> Iterator[bytes]:
         """Brauzer uchun multipart/x-mixed-replace (MJPEG) oqimi generatori."""
         self.start()
         interval = 1.0 / fps if fps > 0 else 0
@@ -172,7 +172,7 @@ class CameraStream:
         h, w = frame.shape[:2]
         if self.max_width and w > self.max_width:
             nh = int(h * self.max_width / w)
-            frame = cv2.resize(frame, (self.max_width, nh), interpolation=cv2.INTER_AREA)
+            frame = cv2.resize(frame, (self.max_width, nh), interpolation=cv2.INTER_LINEAR)
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
         if not ok:
             raise RuntimeError("JPEG kodlashda xato")
@@ -208,9 +208,23 @@ class CameraStream:
             self.connected = True
             self.last_error = None
             log.info("Kameraga ulandi: %s", self.rtsp_url)
+            max_fps = float(os.getenv("CAMERA_MAX_FPS", "10"))
+            min_interval = 1.0 / max(1.0, max_fps)
+            last_push = 0.0
             fails = 0
             while self._running:
-                ok, frame = cap.read()
+                if not cap.grab():
+                    fails += 1
+                    if fails >= 25:
+                        self.last_error = "Video oqimi uzildi"
+                        break
+                    time.sleep(0.02)
+                    continue
+                now_m = time.monotonic()
+                if last_push > 0.0 and (now_m - last_push) < min_interval:
+                    fails = 0
+                    continue
+                ok, frame = cap.retrieve()
                 if not ok or frame is None:
                     fails += 1
                     if fails >= 25:
@@ -219,6 +233,7 @@ class CameraStream:
                     time.sleep(0.02)
                     continue
                 fails = 0
+                last_push = now_m
                 with self._cond:
                     self._frame = frame
                     self._frame_id += 1

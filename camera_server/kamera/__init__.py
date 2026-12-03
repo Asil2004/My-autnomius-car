@@ -37,21 +37,21 @@ def camera_from_env() -> tuple[CameraStream, PTZController]:
     """Sozlamalarni muhit o'zgaruvchilaridan (.env) o'qiydi.
 
     CAMERA_HOST         192.168.1.100
-    CAMERA_RTSP_URL     rtsp://<host>:554/live/ch00_0
+    CAMERA_RTSP_URL     rtsp://<host>:554/live/ch00_1
     CAMERA_ONVIF_PORT   8899
     CAMERA_USER / CAMERA_PASSWORD   (ixtiyoriy)
-    CAMERA_MAX_WIDTH    1280  (brauzerga beriladigan kenglik, 0 = asl o'lcham)
-    CAMERA_JPEG_QUALITY 80
+    CAMERA_MAX_WIDTH    640   (brauzerga beriladigan kenglik, 0 = asl o'lcham)
+    CAMERA_JPEG_QUALITY 58
     CAMERA_LENSES       0  (0 = avtomatik; kadrdagi ustma-ust linzalar soni)
     CAMERA_INVERT_PAN / CAMERA_INVERT_TILT   1 = yo'nalishni teskari qilish
     """
     host = os.getenv("CAMERA_HOST", "192.168.1.100")
-    rtsp = os.getenv("CAMERA_RTSP_URL", f"rtsp://{host}:554/live/ch00_0")
-    max_w = int(os.getenv("CAMERA_MAX_WIDTH", "1280")) or None
+    rtsp = os.getenv("CAMERA_RTSP_URL", f"rtsp://{host}:554/live/ch00_1")
+    max_w = int(os.getenv("CAMERA_MAX_WIDTH", "640")) or None
     stream = CameraStream(
         rtsp,
         max_width=max_w,
-        jpeg_quality=int(os.getenv("CAMERA_JPEG_QUALITY", "80")),
+        jpeg_quality=int(os.getenv("CAMERA_JPEG_QUALITY", "58")),
         lenses=int(os.getenv("CAMERA_LENSES", "0")),
     )
     ptz = PTZController(

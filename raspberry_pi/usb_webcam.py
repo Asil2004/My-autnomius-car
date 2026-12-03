@@ -25,8 +25,8 @@ class UsbWebcamStreamer:
         self.req_index = int(os.environ.get("QALQON_WEBCAM_INDEX", "-1"))
         self.width = int(os.environ.get("WEBCAM_WIDTH", "640"))
         self.height = int(os.environ.get("WEBCAM_HEIGHT", "480"))
-        self.target_fps = int(os.environ.get("WEBCAM_FPS", "25"))
-        self.quality = int(os.environ.get("WEBCAM_QUALITY", "68"))
+        self.target_fps = int(os.environ.get("WEBCAM_FPS", "15"))
+        self.quality = int(os.environ.get("WEBCAM_QUALITY", "58"))
 
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
@@ -151,10 +151,22 @@ class UsbWebcamStreamer:
             fps_t0 = time.monotonic()
             fps_frames = 0
             fail_streak = 0
+            min_interval = 1.0 / max(1, self.target_fps)
+            last_push = 0.0
 
             try:
                 while self._running:
-                    ok, frame = cap.read()
+                    if not cap.grab():
+                        fail_streak += 1
+                        if fail_streak >= 15:
+                            break
+                        time.sleep(0.02)
+                        continue
+                    now_m = time.monotonic()
+                    if last_push > 0.0 and (now_m - last_push) < min_interval:
+                        fail_streak = 0
+                        continue
+                    ok, frame = cap.retrieve()
                     if not ok or frame is None:
                         fail_streak += 1
                         if fail_streak >= 15:
@@ -162,6 +174,7 @@ class UsbWebcamStreamer:
                         time.sleep(0.02)
                         continue
                     fail_streak = 0
+                    last_push = now_m
                     self._push_frame(frame)
                     fps_frames += 1
                     dt = time.monotonic() - fps_t0

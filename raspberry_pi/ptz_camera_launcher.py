@@ -160,11 +160,13 @@ def run_camera_server():
         pass
 
     env = os.environ.copy()
-    env["CAMERA_HOST"] = CAMERA_IP
-    env["CAMERA_RTSP_URL"] = f"rtsp://{CAMERA_IP}:554/live/ch00_0"
-    env["CAMERA_ONVIF_PORT"] = "8899"
-    env["CAMERA_MAX_WIDTH"] = "1280"
-    env["CAMERA_JPEG_QUALITY"] = "80"
+    env.setdefault("CAMERA_HOST", CAMERA_IP)
+    env.setdefault("CAMERA_RTSP_URL", f"rtsp://{CAMERA_IP}:554/live/ch00_1")
+    env.setdefault("CAMERA_ONVIF_PORT", "8899")
+    env.setdefault("CAMERA_MAX_WIDTH", "640")
+    env.setdefault("CAMERA_JPEG_QUALITY", "58")
+    env.setdefault("CAMERA_MAX_FPS", "10")
+    env.setdefault("CAMERA_FPS", "10")
 
     print("🚀 [PTZ Kamera] 8090-portda PTZ server ishga tushirilmoqda...")
     cmd = [sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8090", "--log-level", "warning"]
