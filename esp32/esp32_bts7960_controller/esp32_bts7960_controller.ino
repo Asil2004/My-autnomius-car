@@ -2,12 +2,16 @@
  * ==============================================================================
  * LOYIHA: «QALQON» / PATRUL ROBOT PLATFORMASI
  * MIKROKONTROLLER: ESP32 (WROOM-32 / NodeMCU ESP32)
- * MOTOR DRAYVER: 2x BTS7960 (IBT-2 High-Power H-Bridge, 43A)
+ * MOTOR DRAYVER: 3x BTS7960 (IBT-2 High-Power H-Bridge, 43A)
+ *   - 1-BTS7960 (Oldi Chap):  GPIO 25 (RPWM) / GPIO 26 (LPWM)
+ *   - 2-BTS7960 (Oldi O'ng):  GPIO 27 (RPWM) / GPIO 14 (LPWM)
+ *   - 3-BTS7960 (Orqa Yurish): GPIO 32 (RPWM) / GPIO 33 (LPWM) — faqat oldinga/orqaga
  *
  * ASOSIY IMKONIYATLAR:
- * 1. YUMSHOQ QO'ZG'ALISH (Soft-Start Ramp): Gaz bosilganda quvvat birdaniga emas,
- *    har 15 ms da asta-sekin ko'tariladi; yo'nalish almashganda avval 0 ga tushadi;
- *    STOP va Failsafe (800 ms) da motorlar darhol to'xtaydi.
+ * 1. YUMSHOQ QO'ZG'ALISH (Soft-Start Ramp): Oldinga/orqaga gaz bosilganda quvvat
+ *    har 15 ms da asta-sekin ko'tariladi; chap/o'ng burilishda (L/R) faqat oldi
+ *    motorlar qarama-qarshi yo'nalishda DARHOL (rampasiz) ishlaydi, orqa motor 0;
+ *    STOP va Failsafe (800 ms) da barcha motorlar darhol to'xtaydi.
  * 2. 2 XIL WI-FI REJIM (DUAL = WIFI_AP_STA / STA / AP, NVS xotirada saqlanadi):
  *    - STA: Raspberry Pi / Router / Hotspot Wi-Fi tarmog'iga ulanadi.
  *    - AP (QALQON-DIRECT / qalqon123 -> http://192.168.4.1):
@@ -26,7 +30,7 @@
 // 0. MIGALKA (POLITSIYA STROBOSKOPI) RELESI
 // ==============================================================================
 #define STROBE_RELE_PIN 21
-#define RELE_YONIQ HIGH
+#define RELE_YONIQ LOW
 #define RELE_OCHIQ (RELE_YONIQ == HIGH ? LOW : HIGH)
 
 bool migalkaYoniq = false;
@@ -79,12 +83,14 @@ const IPAddress AP_MASK(255, 255, 255, 0);
 WebServer server(80);
 
 // ==============================================================================
-// 3. BTS7960 (IBT-2) MOTOR DRAYVER PINLARI
+// 3. BTS7960 (IBT-2) MOTOR DRAYVER PINLARI (3x BTS7960)
 // ==============================================================================
 const int chapOldinga_RPWM = 25;
 const int chapOrqaga_LPWM  = 26;
 const int ongOldinga_RPWM  = 27;
 const int ongOrqaga_LPWM   = 14;
+const int orqaOldinga_RPWM = 32;
+const int orqaOrqaga_LPWM  = 33;
 
 // ==============================================================================
 // 4. TEZLIK, YUMSHOQ QO'ZG'ALISH (RAMP) VA XAVFSIZLIK
@@ -97,8 +103,10 @@ bool harakatda = false;
 
 int targetChap  = 0;                       // Maqsad kuch (-255..+255)
 int targetOng   = 0;
+int targetOrqa  = 0;
 int currentChap = 0;                       // Joriy PWM (-255..+255)
 int currentOng  = 0;
+int currentOrqa = 0;
 int rampUpStep   = 4;                      // Gaz rampasi (har 15ms da PWM qadami: 1..30)
 int rampDownStep = 14;                     // Sekinlashish / burilish o'zgarish qadami (2..60)
 const unsigned long RAMP_INTERVAL_MS = 15;
@@ -182,37 +190,40 @@ void applyWifiMode(bool waitForSta = true) {
   }
 }
 
-void applyMotorPWM(int chap, int ong) {
-  chap = constrain(chap, -255, 255);
-  ong  = constrain(ong, -255, 255);
-
-  if (chap > 0) {
-    analogWrite(chapOldinga_RPWM, chap);
-    analogWrite(chapOrqaga_LPWM, 0);
-  } else if (chap < 0) {
-    analogWrite(chapOldinga_RPWM, 0);
-    analogWrite(chapOrqaga_LPWM, -chap);
+void writeAxisPWM(int rpwmPin, int lpwmPin, int val) {
+  val = constrain(val, -255, 255);
+  if (val > 0) {
+    analogWrite(rpwmPin, val);
+    analogWrite(lpwmPin, 0);
+  } else if (val < 0) {
+    analogWrite(rpwmPin, 0);
+    analogWrite(lpwmPin, -val);
   } else {
-    analogWrite(chapOldinga_RPWM, 0);
-    analogWrite(chapOrqaga_LPWM, 0);
-  }
-
-  if (ong > 0) {
-    analogWrite(ongOldinga_RPWM, ong);
-    analogWrite(ongOrqaga_LPWM, 0);
-  } else if (ong < 0) {
-    analogWrite(ongOldinga_RPWM, 0);
-    analogWrite(ongOrqaga_LPWM, -ong);
-  } else {
-    analogWrite(ongOldinga_RPWM, 0);
-    analogWrite(ongOrqaga_LPWM, 0);
+    analogWrite(rpwmPin, 0);
+    analogWrite(lpwmPin, 0);
   }
 }
 
-void setMotorTarget(int chap, int ong) {
+void applyMotorPWM(int chap, int ong, int orqa) {
+  writeAxisPWM(chapOldinga_RPWM, chapOrqaga_LPWM, chap);
+  writeAxisPWM(ongOldinga_RPWM, ongOrqaga_LPWM, ong);
+  writeAxisPWM(orqaOldinga_RPWM, orqaOrqaga_LPWM, orqa);
+}
+
+void setMotorTarget(int chap, int ong, int orqa) {
   targetChap = constrain(chap, -255, 255);
   targetOng  = constrain(ong, -255, 255);
-  harakatda  = (targetChap != 0 || targetOng != 0);
+  targetOrqa = constrain(orqa, -255, 255);
+  harakatda  = (targetChap != 0 || targetOng != 0 || targetOrqa != 0);
+  oxirgiBuyruqVaqti = millis();
+}
+
+void setMotorImmediate(int chap, int ong, int orqa) {
+  targetChap  = currentChap = constrain(chap, -255, 255);
+  targetOng   = currentOng  = constrain(ong, -255, 255);
+  targetOrqa  = currentOrqa = constrain(orqa, -255, 255);
+  applyMotorPWM(currentChap, currentOng, currentOrqa);
+  harakatda = (targetChap != 0 || targetOng != 0 || targetOrqa != 0);
   oxirgiBuyruqVaqti = millis();
 }
 
@@ -237,35 +248,43 @@ void updateMotorRamp() {
 
   int nextChap = stepMotorAxis(currentChap, targetChap);
   int nextOng  = stepMotorAxis(currentOng, targetOng);
-  if (nextChap != currentChap || nextOng != currentOng) {
+  int nextOrqa = stepMotorAxis(currentOrqa, targetOrqa);
+  if (nextChap != currentChap || nextOng != currentOng || nextOrqa != currentOrqa) {
     currentChap = nextChap;
     currentOng  = nextOng;
-    applyMotorPWM(currentChap, currentOng);
+    currentOrqa = nextOrqa;
+    applyMotorPWM(currentChap, currentOng, currentOrqa);
   }
 }
 
 void oldingaYur(int chapKuch, int ongKuch) {
-  setMotorTarget(constrain(chapKuch, 0, 255), constrain(ongKuch, 0, 255));
+  int c = constrain(chapKuch, 0, 255);
+  int o = constrain(ongKuch, 0, 255);
+  setMotorTarget(c, o, (c + o) / 2);
 }
 
 void orqagaYur(int chapKuch, int ongKuch) {
-  setMotorTarget(-constrain(chapKuch, 0, 255), -constrain(ongKuch, 0, 255));
+  int c = constrain(chapKuch, 0, 255);
+  int o = constrain(ongKuch, 0, 255);
+  setMotorTarget(-c, -o, -((c + o) / 2));
 }
 
 void joyidaChapga(int chapOrqaKuch, int ongOldinKuch) {
-  setMotorTarget(-constrain(chapOrqaKuch, 0, 255), constrain(ongOldinKuch, 0, 255));
+  setMotorImmediate(-constrain(chapOrqaKuch, 0, 255), constrain(ongOldinKuch, 0, 255), 0);
 }
 
 void joyidaOngga(int chapOldinKuch, int ongOrqaKuch) {
-  setMotorTarget(constrain(chapOldinKuch, 0, 255), -constrain(ongOrqaKuch, 0, 255));
+  setMotorImmediate(constrain(chapOldinKuch, 0, 255), -constrain(ongOrqaKuch, 0, 255), 0);
 }
 
 void toxta() {
   targetChap  = 0;
   targetOng   = 0;
+  targetOrqa  = 0;
   currentChap = 0;
   currentOng  = 0;
-  applyMotorPWM(0, 0);
+  currentOrqa = 0;
+  applyMotorPWM(0, 0, 0);
   harakatda = false;
 }
 
@@ -768,7 +787,8 @@ void handleStatus() {
   json += "\"ramp_up\":" + String(rampUpStep) + ",";
   json += "\"ramp_down\":" + String(rampDownStep) + ",";
   json += "\"current_l\":" + String(currentChap) + ",";
-  json += "\"current_r\":" + String(currentOng);
+  json += "\"current_r\":" + String(currentOng) + ",";
+  json += "\"current_rear\":" + String(currentOrqa);
   json += "}";
   server.send(200, "application/json", json);
 }
@@ -861,6 +881,8 @@ void setup() {
   pinMode(chapOrqaga_LPWM, OUTPUT);
   pinMode(ongOldinga_RPWM, OUTPUT);
   pinMode(ongOrqaga_LPWM, OUTPUT);
+  pinMode(orqaOldinga_RPWM, OUTPUT);
+  pinMode(orqaOrqaga_LPWM, OUTPUT);
   toxta();
   initMigalka();
 
