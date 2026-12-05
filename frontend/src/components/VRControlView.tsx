@@ -8,19 +8,21 @@ import {
   Eye,
   Gamepad2,
   Glasses,
-  Lightbulb,
   Link,
   LogOut,
   OctagonAlert,
+  Radio,
   RefreshCw,
   Shield,
   Volume2,
   Wifi,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { useRobot } from '../context/RobotContext';
 import { ptzCameraService, resolveWebcamBase, CAMERA_ROTATED_180, type PtzCameraStatus } from '../services/ptzCameraService';
 import { LensHub, lensHub } from '../services/lensHub';
+import { RadioRecorder } from '../services/radioVoice';
 import { tacticalAudio } from '../services/audioService';
 
 // ---------------------------------------------------------------------------
@@ -184,12 +186,14 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     setSpeedLevel,
     esp32Connected,
     esp32Status,
-    hornActive,
-    toggleHorn,
     sirenActive,
+    sirenTone,
+    setSirenTone,
     toggleSiren,
-    lightActive,
-    toggleLight,
+    strobeActive,
+    toggleStrobe,
+    sendRadioAudio,
+    addLog,
     getGatewayBase,
   } = useRobot();
 
@@ -210,11 +214,100 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
   const [xrError, setXrError] = useState<string>('');
   const [headTrackPtz, setHeadTrackPtz] = useState<boolean>(false);
   const headTrackRef = useRef<boolean>(false);
-  /** Ko'zoynak ichida VR dan chiqish: ikkala yon tugma bosib turilganligi (0..1) */
+  /** Ko'zoynak ichida VR dan chiqish: chap o'rta tugma 3 s bosib turilganligi (0..1) */
   const exitHoldRef = useRef<number>(0);
   useEffect(() => {
     headTrackRef.current = headTrackPtz;
   }, [headTrackPtz]);
+
+  const sirenActiveRef = useRef(sirenActive);
+  const sirenToneRef = useRef(sirenTone);
+  const strobeActiveRef = useRef(strobeActive);
+  useEffect(() => {
+    sirenActiveRef.current = sirenActive;
+    sirenToneRef.current = sirenTone;
+    strobeActiveRef.current = strobeActive;
+  }, [sirenActive, sirenTone, strobeActive]);
+
+  const [radioState, setRadioState] = useState<'idle' | 'rec' | 'sending'>('idle');
+  const [radioLabel, setRadioLabel] = useState<string>('');
+  const radioRecRef = useRef<RadioRecorder | null>(null);
+  const radioStateRef = useRef<'idle' | 'rec' | 'sending'>('idle');
+  const radioStatusRef = useRef<string>('');
+  const radioStatusTimerRef = useRef<number | null>(null);
+
+  const showRadioHud = useCallback((msg: string, clearMs = 2500) => {
+    radioStatusRef.current = msg;
+    setRadioLabel(msg);
+    if (radioStatusTimerRef.current) window.clearTimeout(radioStatusTimerRef.current);
+    if (clearMs > 0) {
+      radioStatusTimerRef.current = window.setTimeout(() => {
+        radioStatusRef.current = '';
+        setRadioLabel('');
+      }, clearMs);
+    }
+  }, []);
+
+  const stopVrRadio = useCallback(async () => {
+    const rec = radioRecRef.current;
+    if (!rec) return;
+    radioRecRef.current = null;
+    radioStateRef.current = 'sending';
+    setRadioState('sending');
+    showRadioHud('YUBORILMOQDA...', 0);
+    const clip = await rec.stop().catch(() => null);
+    if (!clip) {
+      radioStateRef.current = 'idle';
+      setRadioState('idle');
+      showRadioHud('JUDA QISQA', 2000);
+      addLog('SYSTEM', 'warn', 'VR Ratsiya: juda qisqa (<0.5s), bosib turib gapiring');
+      return;
+    }
+    const ok = await sendRadioAudio(clip.audio, clip.mime, clip.ms);
+    tacticalAudio.playClick();
+    radioStateRef.current = 'idle';
+    setRadioState('idle');
+    showRadioHud(ok ? 'YUBORILDI ✓' : 'YUBORILMADI', 2500);
+    addLog('SYSTEM', ok ? 'success' : 'error', ok ? `VR Ratsiya yuborildi (${(clip.ms / 1000).toFixed(1)} s)` : "VR Ratsiya yuborilmadi (aloqa yo'q)");
+  }, [addLog, sendRadioAudio, showRadioHud]);
+
+  const startVrRadio = useCallback(async () => {
+    if (radioRecRef.current || radioStateRef.current === 'sending') return;
+    if (typeof window === 'undefined' || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      showRadioHud('HTTPS ZARUR', 2500);
+      addLog('SYSTEM', 'error', 'VR Ratsiya: brauzer xavfsiz HTTPS ulanishni talab qiladi');
+      return;
+    }
+    const rec = new RadioRecorder();
+    radioRecRef.current = rec;
+    radioStateRef.current = 'rec';
+    setRadioState('rec');
+    showRadioHud('EFIRDA (GAPIRING)...', 0);
+    try {
+      await rec.start(() => void stopVrRadio());
+      tacticalAudio.playCommandBeep();
+    } catch (err) {
+      radioRecRef.current = null;
+      radioStateRef.current = 'idle';
+      setRadioState('idle');
+      const errName = err instanceof Error ? err.name : '';
+      const msg = errName === 'NotAllowedError' ? 'RUXSAT YO‘Q' : errName === 'NotFoundError' ? 'MIKROFON YO‘Q' : 'MIKROFON XATOSI';
+      showRadioHud(msg, 2500);
+      addLog('SYSTEM', 'error', `VR Ratsiya mikrofon xatosi${errName ? ` (${errName})` : ''}`);
+    }
+  }, [addLog, showRadioHud, stopVrRadio]);
+
+  const cancelVrRadio = useCallback(() => {
+    radioRecRef.current?.cancel();
+    radioRecRef.current = null;
+    radioStateRef.current = 'idle';
+    setRadioState('idle');
+    radioStatusRef.current = '';
+    setRadioLabel('');
+    if (radioStatusTimerRef.current) window.clearTimeout(radioStatusTimerRef.current);
+  }, []);
+
+  useEffect(() => () => cancelVrRadio(), [cancelVrRadio]);
 
   const [driveVec, setDriveVec] = useState({ x: 0, y: 0 });
   const [ptzVec, setPtzVec] = useState({ x: 0, y: 0 });
@@ -447,14 +540,38 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
 
     ctx.fillStyle = '#22d3ee';
     ctx.font = 'bold 16px monospace';
-    ctx.fillText(`QALQON VR COCKPIT  |  ${modeLabel}`, 18, 28);
+    ctx.fillText(`QALQON VR  |  ${modeLabel}`, 18, 28);
 
     ctx.fillStyle = esp.connected ? '#34d399' : '#f87171';
     ctx.font = 'bold 14px monospace';
-    ctx.fillText(`ROBOT: ${esp.connected ? esp.text : 'OFLAYN'}`, w * 0.48, 28);
+    ctx.fillText(`ROBOT: ${esp.connected ? 'ONLAYN' : 'OFLAYN'}`, w * 0.36, 28);
+
+    ctx.fillStyle = sirenActiveRef.current ? '#fb7185' : '#64748b';
+    ctx.fillText(`SIRENA: ${sirenActiveRef.current ? (sirenToneRef.current || 'A') : "O'CHIQ"}`, w * 0.54, 28);
+
+    ctx.fillStyle = strobeActiveRef.current ? '#38bdf8' : '#64748b';
+    ctx.fillText(`MIGALKA: ${strobeActiveRef.current ? 'YONIQ' : "O'CHIQ"}`, w * 0.69, 28);
 
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(`TEZLIK: ${speedRef.current} (${speedRef.current === 1 ? '50%' : speedRef.current === 2 ? '75%' : '100%'})`, w * 0.76, 28);
+    ctx.fillText(`TEZLIK: ${speedRef.current === 1 ? '50%' : speedRef.current === 2 ? '75%' : '100%'}`, w * 0.85, 28);
+
+    if (radioStateRef.current !== 'idle' || radioStatusRef.current) {
+      const msg = radioStatusRef.current || 'RATSIYA FAOL';
+      const isRec = radioStateRef.current === 'rec';
+      const rw = 320;
+      const rx0 = (w - rw) / 2;
+      const ry0 = videoTop + 10;
+      ctx.fillStyle = isRec ? 'rgba(190, 18, 60, 0.9)' : 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(rx0, ry0, rw, 30);
+      ctx.strokeStyle = isRec ? '#fda4af' : '#34d399';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rx0, ry0, rw, 30);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`RATSIYA: ${msg}`, w / 2, ry0 + 20);
+      ctx.textAlign = 'left';
+    }
 
     // PASTKI HUD PANELI (Quest 2 tugmalar yo'riqnomasi + Jonli vektorlar)
     ctx.fillStyle = 'rgba(5, 10, 20, 0.92)';
@@ -468,22 +585,23 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
     const dv = driveVecRef.current;
     const pv = ptzVecRef.current;
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 14px monospace';
-    ctx.fillText(`CHAP STIK (YURISH): X=${dv.x} Y=${dv.y}`, 18, videoBottom + 29);
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(`O'NG STIK (YURISH): X=${dv.x} Y=${dv.y}`, 18, videoBottom + 28);
 
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(`O'NG STIK (PTZ): P=${pv.x.toFixed(1)} T=${pv.y.toFixed(1)}${headTrackRef.current ? ' [BOSH KUZATUVI YONIQ]' : ''}`, w * 0.29, videoBottom + 29);
+    ctx.fillText(`CHAP STIK (PTZ): P=${pv.x.toFixed(1)} T=${pv.y.toFixed(1)}${headTrackRef.current ? ' [BOSH]' : ''}`, w * 0.25, videoBottom + 28);
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '13px monospace';
-    ctx.fillText('[A] Kamera  [B] Bosh-PTZ  [X] Tezlik  [O‘ng Trigger] E-STOP', w * 0.67, videoBottom + 29);
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 11px monospace';
-    ctx.fillText('[IKKALA YON TUGMA 1.5 s] VR DAN CHIQISH', w * 0.67, videoBottom + 13);
+    ctx.fillText('[CHAP O‘RTA TRIG 3s] CHIQISH  |  [CHAP TRIG] RATSIYA (BOSIB TURING)', w * 0.51, videoBottom + 14);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '12px monospace';
+    ctx.fillText('[A] Sirena [O‘ng Grip] Ton  [B] Migalka  [O‘ng Trig] Tezlik  [X] Kamera  [Y] Bosh', w * 0.51, videoBottom + 32);
 
-    // VR dan chiqish: ikkala yon (grip) tugma bosib turilganda jarayon ko'rsatkichi
+    // VR dan chiqish: chap o'rta (grip) tugma 3 s bosib turilganda jarayon ko'rsatkichi
     const exitP = exitHoldRef.current;
     if (exitP > 0) {
+      const rem = Math.max(0, 3 * (1 - exitP)).toFixed(1);
       const bw = 460;
       const bh = 92;
       const bx = (w - bw) / 2;
@@ -496,7 +614,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
       ctx.fillStyle = '#fde68a';
       ctx.font = 'bold 22px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('VR DAN CHIQILMOQDA...', w / 2, by + 36);
+      ctx.fillText(`VR DAN CHIQILMOQDA (${rem}s)...`, w / 2, by + 36);
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
       ctx.fillRect(bx + 24, by + 54, bw - 48, 16);
@@ -581,10 +699,11 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
       }
 
       const dz = 0.16;
-      if (Math.abs(lx) > dz || Math.abs(ly) > dz) {
+      // O'ng stik -> Robot Harakati
+      if (Math.abs(rx) > dz || Math.abs(ry) > dz) {
         hadDrive = true;
-        const dx = Math.round(lx * 100);
-        const dy = Math.round(-ly * 100);
+        const dx = Math.round(rx * 100);
+        const dy = Math.round(-ry * 100);
         driveVecRef.current = { x: dx, y: dy };
         if (now - lastDrive >= 55) {
           lastDrive = now;
@@ -598,13 +717,14 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
         sendJoystickCoordinates(0, 0);
       }
 
-      if (Math.abs(rx) > dz || Math.abs(ry) > dz) {
+      // Chap stik -> PTZ Kamera Burish
+      if (Math.abs(lx) > dz || Math.abs(ly) > dz) {
         hadPtz = true;
-        ptzVecRef.current = { x: rx, y: -ry };
+        ptzVecRef.current = { x: lx, y: -ly };
         if (now - lastPtz >= 85) {
           lastPtz = now;
-          setPtzVec({ x: rx, y: -ry });
-          ptzCameraService.move(CAMERA_ROTATED_180 ? -rx : rx, CAMERA_ROTATED_180 ? ry : -ry);
+          setPtzVec({ x: lx, y: -ly });
+          ptzCameraService.move(CAMERA_ROTATED_180 ? -lx : lx, CAMERA_ROTATED_180 ? ly : -ly);
         }
       } else if (hadPtz) {
         hadPtz = false;
@@ -778,6 +898,8 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
       let prevBtnB = false;
       let prevBtnX = false;
       let prevBtnY = false;
+      let prevRightTrig = false;
+      let prevGripR = false;
       let prevLeftTrig = false;
       let headCenter: { yaw: number; pitch: number } | null = null;
       let exitHoldStart = 0;
@@ -788,6 +910,7 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
         exitHoldRef.current = 0;
         xrSessionRef.current = null;
         setXrActive(false);
+        cancelVrRadio();
         // Xavfsizlik: VR yopilganda robot va PTZ darhol to'xtaydi
         driveVecRef.current = { x: 0, y: 0 };
         ptzVecRef.current = { x: 0, y: 0 };
@@ -800,12 +923,12 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
         session.requestAnimationFrame(onXrFrame);
         const now = Date.now();
 
-        // 1. META QUEST 2 TOUCH CONTROLLERS (Left = Drive, Right = PTZ)
+        // 1. META QUEST 2 TOUCH CONTROLLERS (O'ng = Yurish/Sirena/Migalka/Tezlik, Chap = PTZ/Kamera/Bosh/Ratsiya/Chiqish)
         let lx = 0;
         let ly = 0;
         let rx = 0;
         let ry = 0;
-        let eStopPressed = false;
+        let rightTrig = false;
         let btnA = false;
         let btnB = false;
         let btnX = false;
@@ -831,20 +954,19 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           } else if (src.handedness === 'right') {
             rx = sx;
             ry = sy;
-            eStopPressed = Boolean(gp.buttons[0]?.pressed);
+            rightTrig = Boolean(gp.buttons[0]?.pressed);
             gripR = Boolean(gp.buttons[1]?.pressed);
             btnA = Boolean(gp.buttons[4]?.pressed);
             btnB = Boolean(gp.buttons[5]?.pressed);
           }
         }
 
-        // VR DAN CHIQISH: ikkala yon (grip) tugmani 1.5 s bosib turish (tasodifan chiqib ketmaslik uchun)
-        if (gripL && gripR) {
+        // VR DAN CHIQISH: chap o'rta barmoq (gripL) tugmasini 3 sekund bosib turish
+        if (gripL) {
           if (!exitHoldStart) exitHoldStart = now;
-          exitHoldRef.current = Math.min(1, (now - exitHoldStart) / 1500);
+          exitHoldRef.current = Math.min(1, (now - exitHoldStart) / 3000);
           if (exitHoldRef.current >= 1 && !exiting) {
             exiting = true;
-            // 'end' hodisasida robot va PTZ to'xtatiladi
             void session.end().catch(() => {});
           }
         } else {
@@ -853,96 +975,109 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
         }
 
         // Tugma hodisalari (edge trigger)
+        // [A] -> Sirena yoqish / o'chirish
         if (btnA && !prevBtnA) {
+          toggleSiren();
+        }
+        prevBtnA = btnA;
+
+        // [O'ng o'rta trigger / gripR] -> Sirena yoniq paytida ohangni almashtirish (A -> B -> C -> D)
+        if (gripR && !prevGripR && sirenActiveRef.current) {
+          const tones = ['A', 'B', 'C', 'D'] as const;
+          const curIdx = sirenToneRef.current ? tones.indexOf(sirenToneRef.current) : -1;
+          setSirenTone(tones[(curIdx + 1) % tones.length]);
+        }
+        prevGripR = gripR;
+
+        // [B] -> Migalka yoqish / o'chirish
+        if (btnB && !prevBtnB) {
+          toggleStrobe();
+        }
+        prevBtnB = btnB;
+
+        // [O'ng ko'rsatkich trigger] -> Tezlikni almashtirish (50% -> 75% -> 100%)
+        if (rightTrig && !prevRightTrig) {
+          const nextSpd = ((speedRef.current % 3) + 1) as 1 | 2 | 3;
+          setSpeedLevel(nextSpd);
+        }
+        prevRightTrig = rightTrig;
+
+        // [X] -> Kameralarni almashtirish
+        if (btnX && !prevBtnX) {
           setCamMode((prev) => {
             const idx = VR_CAM_MODES.findIndex((m) => m.id === prev);
             return VR_CAM_MODES[(idx + 1) % VR_CAM_MODES.length].id;
           });
         }
-        prevBtnA = btnA;
+        prevBtnX = btnX;
 
-        if (btnB && !prevBtnB) {
+        // [Y] -> Bosh rejimi (Boshni o'ngga burganda PTZ o'ngga buriladi)
+        if (btnY && !prevBtnY) {
           headCenter = null;
           setHeadTrackPtz((prev) => !prev);
         }
-        prevBtnB = btnB;
-
-        if (btnX && !prevBtnX) {
-          const nextSpd = ((speedRef.current % 3) + 1) as 1 | 2 | 3;
-          setSpeedLevel(nextSpd);
-        }
-        prevBtnX = btnX;
-
-        if (btnY && !prevBtnY) {
-          toggleLight();
-        }
         prevBtnY = btnY;
 
+        // [Chap ko'rsatkich trigger] -> Ratsiya (bosib turib gapirish, qo'yib yuborganda yuboriladi)
         if (leftTrig && !prevLeftTrig) {
-          toggleSiren();
+          void startVrRadio();
+        } else if (!leftTrig && prevLeftTrig) {
+          void stopVrRadio();
         }
         prevLeftTrig = leftTrig;
 
-        // Favqulodda E-STOP (O'ng Trigger)
-        if (eStopPressed) {
+        // O'ng Touch Stik -> Robot Harakati
+        const dz = 0.16;
+        if (Math.abs(rx) > dz || Math.abs(ry) > dz) {
+          hadDrive = true;
+          const dx = Math.round(rx * 100);
+          const dy = Math.round(-ry * 100);
+          driveVecRef.current = { x: dx, y: dy };
+          if (now - lastDriveSent >= 55) {
+            lastDriveSent = now;
+            sendJoystickCoordinates(dx, dy);
+          }
+        } else if (hadDrive) {
           hadDrive = false;
-          hadPtz = false;
           driveVecRef.current = { x: 0, y: 0 };
-          ptzVecRef.current = { x: 0, y: 0 };
           sendJoystickCoordinates(0, 0);
-          sendMecanumCommand('S');
+        }
+
+        // Chap Touch Stik (yoki Bosh Harakati) -> PTZ Kamera Burish
+        let ptzPanCmd = 0;
+        let ptzTiltCmd = 0;
+        if (Math.abs(lx) > dz || Math.abs(ly) > dz) {
+          ptzPanCmd = lx;
+          ptzTiltCmd = -ly;
+        } else if (headTrackRef.current) {
+          const poseForHead = frame.getViewerPose(refSpace);
+          if (poseForHead) {
+            const angles = quatToYawPitchDeg(poseForHead.transform.orientation);
+            if (!headCenter) headCenter = angles;
+            let dYaw = angles.yaw - headCenter.yaw;
+            if (dYaw > 180) dYaw -= 360;
+            if (dYaw < -180) dYaw += 360;
+            const dPitch = angles.pitch - headCenter.pitch;
+            // Boshni o'ngga burganda dYaw < 0 -> ptzPanCmd > 0 (PTZ o'ngga buriladi)
+            if (Math.abs(dYaw) > 10) ptzPanCmd = Math.max(-1, Math.min(1, -dYaw / 38));
+            if (Math.abs(dPitch) > 10) ptzTiltCmd = Math.max(-1, Math.min(1, dPitch / 32));
+          }
+        }
+
+        if (Math.abs(ptzPanCmd) > 0.15 || Math.abs(ptzTiltCmd) > 0.15) {
+          hadPtz = true;
+          ptzVecRef.current = { x: ptzPanCmd, y: ptzTiltCmd };
+          if (now - lastPtzSent >= 85) {
+            lastPtzSent = now;
+            ptzCameraService.move(
+              CAMERA_ROTATED_180 ? -ptzPanCmd : ptzPanCmd,
+              CAMERA_ROTATED_180 ? -ptzTiltCmd : ptzTiltCmd
+            );
+          }
+        } else if (hadPtz) {
+          hadPtz = false;
+          ptzVecRef.current = { x: 0, y: 0 };
           ptzCameraService.stop();
-        } else {
-          // Chap Touch Stik -> Robot Harakati
-          const dz = 0.16;
-          if (Math.abs(lx) > dz || Math.abs(ly) > dz) {
-            hadDrive = true;
-            const dx = Math.round(lx * 100);
-            const dy = Math.round(-ly * 100);
-            driveVecRef.current = { x: dx, y: dy };
-            if (now - lastDriveSent >= 55) {
-              lastDriveSent = now;
-              sendJoystickCoordinates(dx, dy);
-            }
-          } else if (hadDrive) {
-            hadDrive = false;
-            driveVecRef.current = { x: 0, y: 0 };
-            sendJoystickCoordinates(0, 0);
-          }
-
-          // O'ng Touch Stik (yoki Bosh Harakati) -> PTZ Kamera Burish
-          let ptzPanCmd = 0;
-          let ptzTiltCmd = 0;
-          if (Math.abs(rx) > dz || Math.abs(ry) > dz) {
-            ptzPanCmd = rx;
-            ptzTiltCmd = -ry;
-          } else if (headTrackRef.current) {
-            const poseForHead = frame.getViewerPose(refSpace);
-            if (poseForHead) {
-              const angles = quatToYawPitchDeg(poseForHead.transform.orientation);
-              if (!headCenter) headCenter = angles;
-              const dYaw = angles.yaw - headCenter.yaw;
-              const dPitch = angles.pitch - headCenter.pitch;
-              if (Math.abs(dYaw) > 14) ptzPanCmd = Math.max(-1, Math.min(1, -dYaw / 40));
-              if (Math.abs(dPitch) > 12) ptzTiltCmd = Math.max(-1, Math.min(1, dPitch / 35));
-            }
-          }
-
-          if (Math.abs(ptzPanCmd) > 0.15 || Math.abs(ptzTiltCmd) > 0.15) {
-            hadPtz = true;
-            ptzVecRef.current = { x: ptzPanCmd, y: ptzTiltCmd };
-            if (now - lastPtzSent >= 85) {
-              lastPtzSent = now;
-              ptzCameraService.move(
-                CAMERA_ROTATED_180 ? -ptzPanCmd : ptzPanCmd,
-                CAMERA_ROTATED_180 ? -ptzTiltCmd : ptzTiltCmd
-              );
-            }
-          } else if (hadPtz) {
-            hadPtz = false;
-            ptzVecRef.current = { x: 0, y: 0 };
-            ptzCameraService.stop();
-          }
         }
 
         // 2. Video + HUD teksturasini ~20 FPS da yangilash
@@ -1389,25 +1524,40 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
                   sirenActive ? 'bg-rose-600/50 border-rose-400 text-rose-100 animate-pulse' : 'bg-slate-900 border-slate-700 text-slate-300'
                 }`}
               >
-                <Volume2 className="w-3.5 h-3.5" /> Sirena
+                <Volume2 className="w-3.5 h-3.5" /> {sirenActive ? `Sir:${sirenTone || 'A'}` : 'Sirena'}
               </button>
               <button
                 type="button"
-                onClick={toggleHorn}
-                className={`py-1.5 rounded font-mono text-xs flex items-center justify-center gap-1 border ${
-                  hornActive ? 'bg-amber-600/40 border-amber-400 text-amber-200' : 'bg-slate-900 border-slate-700 text-slate-300'
+                onClick={toggleStrobe}
+                className={`py-1.5 rounded font-mono text-xs font-bold flex items-center justify-center gap-1 border ${
+                  strobeActive ? 'bg-cyan-600/40 border-cyan-400 text-cyan-100 animate-pulse' : 'bg-slate-900 border-slate-700 text-slate-300'
                 }`}
               >
-                <Volume2 className="w-3.5 h-3.5" /> Signal
+                <Zap className="w-3.5 h-3.5" /> Migalka
               </button>
               <button
                 type="button"
-                onClick={toggleLight}
-                className={`py-1.5 rounded font-mono text-xs flex items-center justify-center gap-1 border ${
-                  lightActive ? 'bg-yellow-500/30 border-yellow-400 text-yellow-200' : 'bg-slate-900 border-slate-700 text-slate-300'
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  void startVrRadio();
+                }}
+                onPointerUp={() => {
+                  if (radioStateRef.current === 'rec') void stopVrRadio();
+                }}
+                onPointerLeave={() => {
+                  if (radioStateRef.current === 'rec') void stopVrRadio();
+                }}
+                onPointerCancel={cancelVrRadio}
+                className={`py-1.5 rounded font-mono text-xs font-bold flex items-center justify-center gap-1 border select-none touch-none ${
+                  radioState === 'rec'
+                    ? 'bg-rose-600 border-rose-300 text-white animate-pulse'
+                    : radioState === 'sending'
+                    ? 'bg-amber-600/50 border-amber-400 text-amber-100'
+                    : 'bg-slate-900 border-slate-700 text-slate-300'
                 }`}
+                title={radioLabel || 'Bosib turib gapiring'}
               >
-                <Lightbulb className="w-3.5 h-3.5" /> Fara
+                <Radio className="w-3.5 h-3.5" /> {radioState === 'rec' ? 'Efir...' : 'Ratsiya'}
               </button>
             </div>
           </div>
@@ -1513,10 +1663,11 @@ export const VRControlView: React.FC<VRControlViewProps> = ({ onExit }) => {
           {/* Quest 2 Kontroller Yo'riqnomasi */}
           <div className="w-full p-2 rounded-lg bg-slate-950/90 border border-slate-800 font-mono text-[10px] text-slate-400 space-y-0.5">
             <div className="text-cyan-300 font-bold mb-1">META QUEST 2 TUGMALARI:</div>
-            <div>• Chap stik: Robotni haydash</div>
-            <div>• O'ng stik: PTZ burish</div>
-            <div>• [A]: Kamera • [B]: Bosh-PTZ</div>
-            <div>• [X]: Tezlik • [O'ng Trig]: STOP</div>
+            <div>• O'ng stik: Yurish • [O'ng Trig]: Tezlik</div>
+            <div>• [A]: Sirena • [O'ng Grip]: Sirena toni</div>
+            <div>• [B]: Migalka</div>
+            <div>• Chap stik: PTZ • [X]: Kamera • [Y]: Bosh</div>
+            <div>• [Chap Trig]: Ratsiya • [Chap Grip 3s]: Chiqish</div>
           </div>
         </div>
       </div>

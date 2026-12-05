@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Volume2,
-  Lightbulb,
   Sliders,
   Settings,
   OctagonAlert,
@@ -38,8 +36,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
   const [speed, setSpeed] = useState<number>(100);
   const [currentCmd, setCurrentCmd] = useState<string>('S');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [hornActive, setHornActive] = useState(false);
-  const [lightActive, setLightActive] = useState(false);
 
   // Ko'p tugmali (Multi-touch va klaviatura) holat registri
   const inputState = useRef({
@@ -242,18 +238,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
     } else {
       fetch(`http://${espIp}/speed?val=${pwm}`, { mode: 'no-cors' }).catch(() => {});
     }
-  };
-
-  const toggleHorn = () => {
-    const next = !hornActive;
-    setHornActive(next);
-    sendRaw(next ? 'HORN_ON' : 'HORN_OFF');
-  };
-
-  const toggleLight = () => {
-    const next = !lightActive;
-    setLightActive(next);
-    sendRaw(next ? 'LIGHT_ON' : 'LIGHT_OFF');
   };
 
   // ============================================================================
@@ -568,32 +552,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
             <OctagonAlert className="w-10 h-10 text-rose-500 active:text-white" />
             <span className="text-[10px] font-black text-rose-500 active:text-white mt-1">STOP</span>
           </button>
-
-          {/* Pastki Signal va Fara Tugmalari */}
-          <div className="flex gap-3 justify-center w-full">
-            <button
-              onClick={toggleHorn}
-              title="Signal (Gudok)"
-              className={`w-13 h-13 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
-                hornActive
-                  ? 'bg-amber-500 border-amber-300 text-black shadow-[0_0_15px_rgba(245,158,11,0.5)]'
-                  : 'bg-slate-800/90 border-slate-700 text-slate-400 hover:text-white'
-              }`}
-            >
-              <Volume2 className="w-6 h-6" />
-            </button>
-            <button
-              onClick={toggleLight}
-              title="Fara / Yoritgich"
-              className={`w-13 h-13 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
-                lightActive
-                  ? 'bg-amber-400 border-amber-200 text-black shadow-[0_0_15px_rgba(251,191,36,0.6)]'
-                  : 'bg-slate-800/90 border-slate-700 text-slate-400 hover:text-white'
-              }`}
-            >
-              <Lightbulb className="w-6 h-6" />
-            </button>
-          </div>
         </div>
 
         {/* O'ng Ustun: Chapga va O'ngga Burilish */}

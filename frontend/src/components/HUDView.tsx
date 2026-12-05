@@ -33,8 +33,6 @@ import {
   ZoomIn,
   ZoomOut,
   Radio,
-  Volume2,
-  Lightbulb,
   Square
 } from 'lucide-react';
 
@@ -81,11 +79,7 @@ export const HUDView: React.FC = () => {
     speedLevel,
     setSpeedLevel,
     esp32Status,
-    esp32Connected,
-    hornActive,
-    lightActive,
-    toggleHorn,
-    toggleLight
+    esp32Connected
   } = useRobot();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1276,36 +1270,6 @@ export const HUDView: React.FC = () => {
                 className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-slate-300 text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none"
               >
                 <span>J ↘️</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Qo'shimcha tugmalar: Signal, Fara */}
-          <div className="w-full flex flex-col gap-1 mt-auto pt-1 border-t border-tactical-800">
-            <div className="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={toggleHorn}
-                title="Signal berish"
-                className={`py-1.5 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                  hornActive
-                    ? 'bg-police-amber text-tactical-950 border-police-amber font-bold shadow-[0_0_8px_rgba(255,171,0,0.5)]'
-                    : 'bg-tactical-850 border-tactical-700 hover:bg-tactical-800 text-slate-200'
-                }`}
-              >
-                <Volume2 className="w-3.5 h-3.5" /> Signal
-              </button>
-              <button
-                type="button"
-                onClick={toggleLight}
-                title="Fara chirog'ini yoqish/o'chirish"
-                className={`py-1.5 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                  lightActive
-                    ? 'bg-police-cyan text-tactical-950 border-police-cyan font-bold shadow-[0_0_8px_rgba(0,229,255,0.5)]'
-                    : 'bg-tactical-850 border-tactical-700 hover:bg-tactical-800 text-slate-200'
-                }`}
-              >
-                <Lightbulb className="w-3.5 h-3.5" /> Fara
               </button>
             </div>
           </div>
