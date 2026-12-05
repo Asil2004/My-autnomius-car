@@ -94,15 +94,15 @@ ROBOT_TOKEN = (str(_pi_cfg.get("vps_token") or "").strip() or os.environ.get("QA
 LOCAL_HUB_URL = os.environ.get("QALQON_LOCAL_HUB", "http://127.0.0.1:8000").rstrip("/")
 LOCAL_PTZ_URL = os.environ.get("QALQON_LOCAL_PTZ", "http://127.0.0.1:8090").rstrip("/")
 
-PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "4"))
-WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "12"))
-PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "384"))
-PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "42"))
-WEBCAM_MAX_WIDTH = int(os.environ.get("WEBCAM_UPLINK_MAX_WIDTH", "480"))
-WEBCAM_JPEG_QUALITY = int(os.environ.get("WEBCAM_UPLINK_QUALITY", "45"))
+PTZ_FPS = float(os.environ.get("PTZ_UPLINK_FPS", "3"))
+WEBCAM_FPS = float(os.environ.get("WEBCAM_UPLINK_FPS", "20"))
+PTZ_MAX_WIDTH = int(os.environ.get("PTZ_UPLINK_MAX_WIDTH", "320"))
+PTZ_JPEG_QUALITY = int(os.environ.get("PTZ_UPLINK_QUALITY", "40"))
+WEBCAM_MAX_WIDTH = int(os.environ.get("WEBCAM_UPLINK_MAX_WIDTH", "360"))
+WEBCAM_JPEG_QUALITY = int(os.environ.get("WEBCAM_UPLINK_QUALITY", "36"))
 TELEM_HZ = float(os.environ.get("TELEM_UPLINK_HZ", "2.0"))
-WEBCAM_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_WEBCAM_MAX_QUEUE", "40960"))  # 40 KB (ustuvor)
-PTZ_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_PTZ_MAX_QUEUE", "18432"))        # 18 KB (webcam ga yo'l beradi)
+WEBCAM_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_WEBCAM_MAX_QUEUE", "24576"))  # 24 KB (ustuvor)
+PTZ_MAX_SEND_QUEUE = int(os.environ.get("UPLINK_PTZ_MAX_QUEUE", "12288"))        # 12 KB (webcam ga yo'l beradi)
 _CL_RE = re.compile(rb"content-length:\s*(\d+)", re.IGNORECASE)
 
 
@@ -181,11 +181,11 @@ def downscale_jpeg(jpg_bytes: bytes, max_width: int, quality: int, passthrough_b
 
 
 def downscale_ptz_jpeg(jpg_bytes: bytes) -> bytes:
-    return downscale_jpeg(jpg_bytes, PTZ_MAX_WIDTH, PTZ_JPEG_QUALITY, 32000)
+    return downscale_jpeg(jpg_bytes, PTZ_MAX_WIDTH, PTZ_JPEG_QUALITY, 20000)
 
 
 def downscale_webcam_jpeg(jpg_bytes: bytes) -> bytes:
-    return downscale_jpeg(jpg_bytes, WEBCAM_MAX_WIDTH, WEBCAM_JPEG_QUALITY, 16000)
+    return downscale_jpeg(jpg_bytes, WEBCAM_MAX_WIDTH, WEBCAM_JPEG_QUALITY, 9000)
 
 
 async def safe_emergency_stop(http: httpx.AsyncClient):
@@ -293,8 +293,8 @@ async def run_uplink_session(ws_url: str):
             ws_url,
             compression=None,
             write_limit=32768,
-            ping_interval=20,
-            ping_timeout=20,
+            ping_interval=30,
+            ping_timeout=30,
             max_size=4 * 1024 * 1024,
         ) as ws:
             _configure_low_latency_socket(ws)

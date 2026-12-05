@@ -10,6 +10,7 @@ import glob
 import time
 import asyncio
 import threading
+import subprocess
 from typing import Optional
 
 try:
@@ -25,8 +26,8 @@ class UsbWebcamStreamer:
         self.req_index = int(os.environ.get("QALQON_WEBCAM_INDEX", "-1"))
         self.width = int(os.environ.get("WEBCAM_WIDTH", "640"))
         self.height = int(os.environ.get("WEBCAM_HEIGHT", "480"))
-        self.target_fps = int(os.environ.get("WEBCAM_FPS", "15"))
-        self.quality = int(os.environ.get("WEBCAM_QUALITY", "58"))
+        self.target_fps = int(os.environ.get("WEBCAM_FPS", "25"))
+        self.quality = int(os.environ.get("WEBCAM_QUALITY", "55"))
 
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
@@ -94,6 +95,16 @@ class UsbWebcamStreamer:
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
                 cap.set(cv2.CAP_PROP_FPS, self.target_fps)
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                if os.name == "posix":
+                    try:
+                        subprocess.run(
+                            ["v4l2-ctl", "-d", f"/dev/video{idx}", "-c", "exposure_dynamic_framerate=0"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=1.5,
+                        )
+                    except Exception:
+                        pass
 
                 # Sinov kadri (ba'zi Pi 5 /dev/video* node'lar metadata porti bo'ladi)
                 ok, frame = cap.read()

@@ -209,7 +209,7 @@ class ArduinoBridge:
                     self.last_cmd = 'S'
                     if self.is_hardware and self.ser and self.ser.is_open:
                         try:
-                            self.ser.write(b'S')
+                            self.ser.write(b'S\n')
                         except Exception:
                             pass
                     self._add_log("BLOKLANDI: Oldinda to'siq! Oldinga harakat qulflangan.")
@@ -222,7 +222,7 @@ class ArduinoBridge:
 
             if self.is_hardware and self.ser and self.ser.is_open:
                 try:
-                    self.ser.write(cmd.encode('utf-8'))
+                    self.ser.write((cmd + '\n').encode('utf-8'))
                 except Exception as e:
                     print(f"[Arduino Error] Write failed: {e}")
             else:
@@ -247,7 +247,7 @@ class ArduinoBridge:
             self._add_log(f"Tezlik darajasi: {level}")
             if self.is_hardware and self.ser and self.ser.is_open:
                 try:
-                    self.ser.write(cmd_char.encode('utf-8'))
+                    self.ser.write((cmd_char + '\n').encode('utf-8'))
                 except Exception:
                     pass
             else:
