@@ -26,8 +26,6 @@ import {
   ShieldCheck,
   ScrollText,
   VideoOff,
-  ChevronsUp,
-  ChevronsDown,
   MapPin,
   RefreshCw,
   Maximize2,
@@ -64,9 +62,7 @@ const REMOTE_CMD_NAMES: Record<string, string> = {
   R: "O'ngga burilish",
   Q: 'Chapga siljish',
   E: "O'ngga siljish",
-  S: "To'xtatish",
-  U: 'Minora yuqoriga',
-  D: 'Minora pastga'
+  S: "To'xtatish"
 };
 
 export const HUDView: React.FC = () => {
@@ -1284,7 +1280,7 @@ export const HUDView: React.FC = () => {
             </div>
           </div>
 
-          {/* Qo'shimcha tugmalar: Signal, Fara, Minora U/D */}
+          {/* Qo'shimcha tugmalar: Signal, Fara */}
           <div className="w-full flex flex-col gap-1 mt-auto pt-1 border-t border-tactical-800">
             <div className="grid grid-cols-2 gap-1">
               <button
@@ -1310,25 +1306,6 @@ export const HUDView: React.FC = () => {
                 }`}
               >
                 <Lightbulb className="w-3.5 h-3.5" /> Fara
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => sendMecanumCommand('U')}
-                title="Teleskopik minorani ko'tarish (U)"
-                className="py-1 px-2 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors"
-              >
-                <ChevronsUp className="w-3.5 h-3.5 text-police-cyan" /> Minora (U)
-              </button>
-              <button
-                type="button"
-                onClick={() => sendMecanumCommand('D')}
-                title="Teleskopik minorani tushirish (D)"
-                className="py-1 px-2 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors"
-              >
-                <ChevronsDown className="w-3.5 h-3.5 text-police-cyan" /> Minora (D)
               </button>
             </div>
           </div>

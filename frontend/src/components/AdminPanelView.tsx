@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  ChevronsDown,
-  ChevronsUp,
   LogOut,
   RotateCcw,
   RotateCw,
@@ -33,9 +31,7 @@ const CMD_NAMES: Record<string, string> = {
   R: "O'ngga burilish",
   Q: 'Chapga siljish',
   E: "O'ngga siljish",
-  S: "To'xtatish",
-  U: 'Minora yuqoriga',
-  D: 'Minora pastga'
+  S: "To'xtatish"
 };
 
 const KEYPAD: ({ cmd: MecanumCommand; label: string; icon: React.ElementType } | null)[] = [
@@ -403,20 +399,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ link, onExit }) 
                   </button>
                 );
               })}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {(['U', 'D'] as const).map((cmd) => (
-                <button
-                  key={cmd}
-                  disabled={controlBlocked}
-                  onClick={() => void send(cmd)}
-                  className="py-2 rounded-lg border border-tactical-700 bg-tactical-850 text-slate-200 hover:bg-tactical-800 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {cmd === 'U' ? <ChevronsUp className="w-4 h-4" /> : <ChevronsDown className="w-4 h-4" />}
-                  {CMD_NAMES[cmd]}
-                </button>
-              ))}
             </div>
 
             <button
