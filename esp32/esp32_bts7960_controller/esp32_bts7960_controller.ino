@@ -97,6 +97,7 @@ const int orqaOrqaga_LPWM  = 33;
 // ==============================================================================
 int tezlik = 255;                          // Tanlangan maksimal PWM (0 - 255)
 int burilishNisbati = 50;                  // Burilishda ichki g'ildirak (%)
+int burilishTezlikFoiz = 50;               // Burilishda ikkala old motor tezligi (50% = 2 marta sekin)
 unsigned long oxirgiBuyruqVaqti = 0;
 const unsigned long TIMEOUT_MS = 800;      // 800 ms signal kelmasa avtotormoz
 bool harakatda = false;
@@ -270,11 +271,15 @@ void orqagaYur(int chapKuch, int ongKuch) {
 }
 
 void joyidaChapga(int chapOrqaKuch, int ongOldinKuch) {
-  setMotorImmediate(-constrain(chapOrqaKuch, 0, 255), constrain(ongOldinKuch, 0, 255), 0);
+  int c = (constrain(chapOrqaKuch, 0, 255) * burilishTezlikFoiz) / 100;
+  int o = (constrain(ongOldinKuch, 0, 255) * burilishTezlikFoiz) / 100;
+  setMotorImmediate(-c, o, 0);
 }
 
 void joyidaOngga(int chapOldinKuch, int ongOrqaKuch) {
-  setMotorImmediate(constrain(chapOldinKuch, 0, 255), -constrain(ongOrqaKuch, 0, 255), 0);
+  int c = (constrain(chapOldinKuch, 0, 255) * burilishTezlikFoiz) / 100;
+  int o = (constrain(ongOrqaKuch, 0, 255) * burilishTezlikFoiz) / 100;
+  setMotorImmediate(c, -o, 0);
 }
 
 void toxta() {
