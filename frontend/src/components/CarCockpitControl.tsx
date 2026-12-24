@@ -19,6 +19,23 @@ const MAX_ANGLE = 135; // -135° .. +135°
 const STEER_DEADZONE = 12; // -12..+12 -> 0
 const HEARTBEAT_MS = 200; // ESP32 800 ms watchdog ni to'ydirib turadi
 
+const noCalloutStyle: React.CSSProperties = {
+  touchAction: 'none',
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  WebkitTouchCallout: 'none'
+};
+
+const containerNoCalloutStyle: React.CSSProperties = {
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  WebkitTouchCallout: 'none'
+};
+
+const blockContextMenu = (e: React.SyntheticEvent) => {
+  e.preventDefault();
+};
+
 const GEARS: { id: GearMode; title: string; activeCls: string; dotCls: string }[] = [
   {
     id: 'P',
@@ -430,10 +447,14 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       <div className="flex items-center justify-center gap-2 w-full">
         <button
           type="button"
+          draggable={false}
+          onContextMenu={blockContextMenu}
+          onDragStart={blockContextMenu}
           onPointerDown={(e) => nudgeDown(e, -100)}
           onPointerUp={nudgeUp}
           onPointerCancel={nudgeUp}
-          title="To'liq chapga"
+          style={noCalloutStyle}
+          aria-label="To'liq chapga"
           className={`shrink-0 rounded-xl border font-bold flex items-center justify-center select-none touch-none transition-colors ${
             layout === 'fullscreen' ? 'w-11 h-20' : 'w-8 h-14'
           } ${
@@ -447,15 +468,18 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
         <div
           ref={wheelRef}
+          draggable={false}
+          onContextMenu={blockContextMenu}
+          onDragStart={blockContextMenu}
           onPointerDown={onWheelDown}
           onPointerMove={onWheelMove}
           onPointerUp={onWheelUp}
           onPointerCancel={onWheelUp}
-          style={{ touchAction: 'none' }}
+          style={noCalloutStyle}
           className={`relative ${wheelSizeCls} rounded-full flex items-center justify-center select-none ${
             locked ? 'opacity-55 cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
           }`}
-          title={locked ? 'Yurish uchun D yoki R ni tanlang' : "Rulni chapga yoki o'ngga burang"}
+          aria-label={locked ? 'Yurish uchun D yoki R ni tanlang' : "Rulni chapga yoki o'ngga burang"}
         >
           {/* Tashqi yo'nalish shkalasi */}
           <div className="absolute inset-0 rounded-full border border-police-cyan/20 bg-tactical-950/60 shadow-inner pointer-events-none" />
@@ -525,6 +549,7 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
                 fontWeight="800"
                 fontFamily="monospace"
                 letterSpacing="1"
+                className="select-none pointer-events-none"
               >
                 QALQON
               </text>
@@ -536,6 +561,7 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
                 fontSize="9"
                 fontWeight="700"
                 fontFamily="monospace"
+                className="select-none pointer-events-none"
               >
                 {gear}
               </text>
@@ -545,10 +571,14 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
         <button
           type="button"
+          draggable={false}
+          onContextMenu={blockContextMenu}
+          onDragStart={blockContextMenu}
           onPointerDown={(e) => nudgeDown(e, 100)}
           onPointerUp={nudgeUp}
           onPointerCancel={nudgeUp}
-          title="To'liq o'ngga"
+          style={noCalloutStyle}
+          aria-label="To'liq o'ngga"
           className={`shrink-0 rounded-xl border font-bold flex items-center justify-center select-none touch-none transition-colors ${
             layout === 'fullscreen' ? 'w-11 h-20' : 'w-8 h-14'
           } ${
@@ -572,10 +602,13 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       {/* TORMOZ (Brake / STOP) */}
       <button
         type="button"
+        draggable={false}
+        onContextMenu={blockContextMenu}
+        onDragStart={blockContextMenu}
         onPointerDown={onBrakeDown}
         onPointerUp={onBrakeUp}
         onPointerCancel={onBrakeUp}
-        style={{ touchAction: 'none' }}
+        style={noCalloutStyle}
         className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-between p-2.5 select-none touch-none transition-all ${
           layout === 'fullscreen' ? 'h-48 sm:h-56' : 'h-24'
         } ${
@@ -605,10 +638,13 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       {/* GAZ (Accelerator) */}
       <button
         type="button"
+        draggable={false}
+        onContextMenu={blockContextMenu}
+        onDragStart={blockContextMenu}
         onPointerDown={onGasDown}
         onPointerUp={onGasUp}
         onPointerCancel={onGasUp}
-        style={{ touchAction: 'none' }}
+        style={noCalloutStyle}
         className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-between p-2.5 select-none touch-none transition-all ${
           layout === 'fullscreen' ? 'h-60 sm:h-64' : 'h-28'
         } ${
@@ -650,7 +686,12 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
   if (layout === 'fullscreen') {
     return (
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 p-4 select-none overflow-hidden">
+      <div
+        onContextMenu={blockContextMenu}
+        onDragStart={blockContextMenu}
+        style={containerNoCalloutStyle}
+        className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 p-4 select-none overflow-hidden"
+      >
         {/* CHAP USTUN: KATTA RUL */}
         <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-4 flex flex-col items-center justify-center shadow-inner">
           <div className="text-[11px] font-mono text-slate-400 uppercase tracking-widest mb-2">
@@ -672,9 +713,13 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
                   <button
                     key={g.id}
                     type="button"
+                    draggable={false}
+                    onContextMenu={blockContextMenu}
+                    onDragStart={blockContextMenu}
                     onClick={() => applyGear(g.id)}
-                    title={g.title}
-                    className={`py-2.5 px-4 rounded-xl border-2 font-mono font-black flex items-center justify-between transition-all ${
+                    style={noCalloutStyle}
+                    aria-label={g.title}
+                    className={`py-2.5 px-4 rounded-xl border-2 font-mono font-black flex items-center justify-between select-none touch-none transition-all ${
                       isAct
                         ? g.activeCls
                         : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-200 hover:border-slate-600'
@@ -729,7 +774,12 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
   // layout === 'sidebar' (HUDView o'ng paneli)
   return (
-    <div className="w-full flex-1 flex flex-col items-center justify-between gap-2 select-none">
+    <div
+      onContextMenu={blockContextMenu}
+      onDragStart={blockContextMenu}
+      style={containerNoCalloutStyle}
+      className="w-full flex-1 flex flex-col items-center justify-between gap-2 select-none"
+    >
       {/* Tezlik darajalari: 1 (50%), 2 (75%), 3 (100%) */}
       {speedLevel && onSpeedLevelChange && (
         <div className="grid grid-cols-3 gap-1 w-full">
@@ -741,8 +791,12 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
             <button
               key={lvl}
               type="button"
+              draggable={false}
+              onContextMenu={blockContextMenu}
+              onDragStart={blockContextMenu}
               onClick={() => onSpeedLevelChange(lvl)}
-              className={`py-1 rounded text-[10px] font-bold font-mono transition-colors border ${
+              style={noCalloutStyle}
+              className={`py-1 rounded text-[10px] font-bold font-mono select-none touch-none transition-colors border ${
                 speedLevel === lvl
                   ? 'bg-police-cyan/20 border-police-cyan text-police-cyan shadow-[0_0_8px_rgba(0,229,255,0.3)]'
                   : 'bg-tactical-850 border-tactical-700 text-slate-400 hover:text-slate-200'
@@ -762,9 +816,13 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
             <button
               key={g.id}
               type="button"
+              draggable={false}
+              onContextMenu={blockContextMenu}
+              onDragStart={blockContextMenu}
               onClick={() => applyGear(g.id)}
-              title={g.title}
-              className={`py-1.5 rounded-lg border font-mono font-black text-base transition-all ${
+              style={noCalloutStyle}
+              aria-label={g.title}
+              className={`py-1.5 rounded-lg border font-mono font-black text-base select-none touch-none transition-all ${
                 isAct
                   ? g.activeCls
                   : 'bg-tactical-900 border-transparent text-slate-500 hover:text-slate-200 hover:border-tactical-600'

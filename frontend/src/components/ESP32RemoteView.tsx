@@ -270,7 +270,11 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0b1320] text-slate-100 overflow-hidden select-none font-sans">
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+      className="flex flex-col h-full w-full bg-[#0b1320] text-slate-100 overflow-hidden select-none font-sans"
+    >
       {/* Yuqori Panel */}
       <header className="h-13 bg-gradient-to-r from-teal-700 to-teal-900 px-4 flex items-center justify-between shadow-md border-b border-teal-600/40 z-10">
         <div className="flex items-center space-x-3">

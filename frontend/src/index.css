@@ -21,6 +21,8 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   user-select: none;
 }
 
@@ -72,6 +74,8 @@ body.qalqon-cam-fullscreen *:not(:has([data-cam-fullscreen])):not([data-cam-full
 }
 input, textarea {
   caret-color: var(--accent);
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
   user-select: text;
 }
 :focus-visible {
