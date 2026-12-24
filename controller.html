@@ -818,9 +818,18 @@
       <div class="input-group">
         <label for="connType">Ulanish turi:</label>
         <select id="connType" onchange="toggleConnType()">
+          <option value="pi">Raspberry Pi 5 (Lokal Wi-Fi)</option>
           <option value="mqtt">Internet orqali (MQTT Cloud - Har qayerdan)</option>
           <option value="http">Lokal Wi-Fi orqali (ESP32 HTTP)</option>
         </select>
+      </div>
+
+      <div id="piSettings" style="display: none;">
+        <div class="input-group">
+          <label for="piUrl">Raspberry Pi 5 Manzili:</label>
+          <input type="text" id="piUrl" placeholder="http://10.240.78.132:8000">
+        </div>
+        <p class="helper-text">Pi 5 orqali USB dagi ESP32 ga to'g'ridan-to'g'ri buyruq yuborish uchun.</p>
       </div>
 
       <div id="mqttSettings">
@@ -1027,7 +1036,13 @@
     });
 
     // Konfiguratsiya (avvalgi localStorage kalitlari saqlangan)
-    let connType = localStorage.getItem('qalqon_conn_type') || 'mqtt';
+    const isServedByPi = location.protocol.startsWith('http') && (location.port === '8000' || location.port === '8443');
+    let piUrl = isServedByPi
+      ? window.location.origin
+      : (localStorage.getItem('qalqon_pi_url') || 'http://10.240.78.132:8000').replace(/\/+$/, '');
+    let connType = isServedByPi
+      ? 'pi'
+      : (localStorage.getItem('qalqon_conn_type') || 'mqtt');
     let mqttTopic = localStorage.getItem('qalqon_mqtt_topic') || 'qalqon/robot/cmd';
     let espIp = localStorage.getItem('qalqon_esp_ip') || '192.168.43.50';
 
@@ -1036,6 +1051,7 @@
     const HEARTBEAT_MS = 200;
 
     let mqttClient = null;
+    let piStatusTimer = null;
     let heartbeatTimer = null;
     let hintTimer = null;
 
@@ -1070,8 +1086,42 @@
     const pedalGas = document.getElementById('pedalGas');
     const gasSubTxt = document.getElementById('gasSubTxt');
 
+    // Pi 5 lokal ulanishini tekshirish
+    function stopPiPolling() {
+      if (piStatusTimer !== null) {
+        clearInterval(piStatusTimer);
+        piStatusTimer = null;
+      }
+    }
+
+    async function checkPiStatus() {
+      try {
+        const res = await fetch(piUrl + '/api/status', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        await res.json();
+        statusBadge.innerText = 'ONLINE (PI 5)';
+        statusBadge.classList.add('connected');
+      } catch (_) {
+        statusBadge.innerText = 'PI 5 OFFLINE';
+        statusBadge.classList.remove('connected');
+      }
+    }
+
+    function initPiConnection() {
+      stopPiPolling();
+      if (mqttClient) {
+        mqttClient.end(true);
+        mqttClient = null;
+      }
+      statusBadge.innerText = 'ULANMOQDA...';
+      statusBadge.classList.remove('connected');
+      checkPiStatus();
+      piStatusTimer = setInterval(checkPiStatus, 5000);
+    }
+
     // MQTT ulanish
     function initMQTT() {
+      stopPiPolling();
       if (mqttClient) mqttClient.end(true);
       statusBadge.innerText = 'ULANMOQDA...';
       statusBadge.classList.remove('connected');
@@ -1105,7 +1155,13 @@
 
     // Buyruq yuborish
     function sendRawCommand(cmdStr) {
-      if (connType === 'mqtt') {
+      if (connType === 'pi') {
+        fetch(piUrl + '/api/esp32/cmd', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cmd: cmdStr })
+        }).catch(() => {});
+      } else if (connType === 'mqtt') {
         if (mqttClient && mqttClient.connected) {
           mqttClient.publish(mqttTopic, cmdStr);
         }
@@ -1119,7 +1175,13 @@
         sendRawCommand('S');
         return;
       }
-      if (connType === 'mqtt') {
+      if (connType === 'pi') {
+        fetch(piUrl + '/api/esp32/joystick', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ x, y })
+        }).catch(() => {});
+      } else if (connType === 'mqtt') {
         if (mqttClient && mqttClient.connected) {
           mqttClient.publish(mqttTopic, 'J:' + x + ',' + y);
         }
@@ -1421,10 +1483,18 @@
     // Tezlik o'zgartirish
     function changeSpeed(val) {
       document.getElementById('spdTxt').innerText = val;
-      const pwm = Math.round((val / 100) * 255);
-      if (connType === 'mqtt') {
+      if (connType === 'pi') {
+        const lvl = Number(val) <= 55 ? 1 : Number(val) <= 85 ? 2 : 3;
+        fetch(piUrl + '/api/esp32/speed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ speed: lvl })
+        }).catch(() => {});
+      } else if (connType === 'mqtt') {
+        const pwm = Math.round((val / 100) * 255);
         sendRawCommand('V:' + pwm);
       } else {
+        const pwm = Math.round((val / 100) * 255);
         fetch('http://' + espIp + '/speed?val=' + pwm, { mode: 'no-cors' }).catch(() => {});
       }
     }
@@ -1501,6 +1571,7 @@
 
     function openSettings() {
       document.getElementById('connType').value = connType;
+      document.getElementById('piUrl').value = piUrl;
       document.getElementById('mqttTopic').value = mqttTopic;
       document.getElementById('espIp').value = espIp;
       toggleConnType();
@@ -1514,24 +1585,30 @@
 
     function toggleConnType() {
       const type = document.getElementById('connType').value;
+      document.getElementById('piSettings').style.display = (type === 'pi') ? 'block' : 'none';
       document.getElementById('mqttSettings').style.display = (type === 'mqtt') ? 'block' : 'none';
       document.getElementById('httpSettings').style.display = (type === 'http') ? 'block' : 'none';
     }
 
     function saveSettings() {
       connType = document.getElementById('connType').value;
+      piUrl = document.getElementById('piUrl').value.trim().replace(/\/+$/, '') || 'http://10.240.78.132:8000';
       mqttTopic = document.getElementById('mqttTopic').value.trim() || 'qalqon/robot/cmd';
       espIp = document.getElementById('espIp').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || '192.168.43.50';
 
       localStorage.setItem('qalqon_conn_type', connType);
+      localStorage.setItem('qalqon_pi_url', piUrl);
       localStorage.setItem('qalqon_mqtt_topic', mqttTopic);
       localStorage.setItem('qalqon_esp_ip', espIp);
 
       closeSettings();
 
-      if (connType === 'mqtt') {
+      if (connType === 'pi') {
+        initPiConnection();
+      } else if (connType === 'mqtt') {
         initMQTT();
       } else {
+        stopPiPolling();
         if (mqttClient) {
           mqttClient.end(true);
           mqttClient = null;
@@ -1543,7 +1620,9 @@
 
     // Boshlang'ich holat
     renderUI();
-    if (connType === 'mqtt') {
+    if (connType === 'pi') {
+      initPiConnection();
+    } else if (connType === 'mqtt') {
       initMQTT();
     } else {
       statusBadge.innerText = 'LOKAL (HTTP)';

@@ -418,11 +418,11 @@ for folder in ("assets", "images"):
     if os.path.isdir(fpath):
         app.mount(f"/{folder}", StaticFiles(directory=fpath), name=folder)
 
-for sfile in ("favicon.svg", "shield.svg", "icons.svg"):
+for sfile in ("favicon.svg", "shield.svg", "icons.svg", "controller.html"):
     sf_path = os.path.join(ROOT_DIR, sfile)
     if os.path.isfile(sf_path):
         def _make_static(p=sf_path):
-            return lambda: FileResponse(p)
+            return lambda: FileResponse(p, headers={"Cache-Control": "no-cache"})
         app.add_api_route(f"/{sfile}", _make_static(), methods=["GET"])
 
 
