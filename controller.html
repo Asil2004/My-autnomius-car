@@ -12,483 +12,1074 @@
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-drag: none;
     }
-    body {
+    html, body {
       margin: 0;
       padding: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background-color: #0b1320;
       color: #f8fafc;
       height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    body {
       display: flex;
       flex-direction: column;
-      overflow: hidden;
     }
+    input, textarea, select {
+      user-select: text;
+      -webkit-user-select: text;
+      -webkit-touch-callout: default;
+    }
+
     /* Yuqori panel */
     .header {
       background: linear-gradient(135deg, #0d9488, #0f766e);
       color: white;
       height: 52px;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
-      font-size: 17px;
-      font-weight: 600;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+      padding: 0 14px;
+      font-size: 16px;
+      font-weight: 700;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+      border-bottom: 1px solid rgba(20, 184, 166, 0.4);
+      z-index: 10;
     }
     .header-left {
       display: flex;
       align-items: center;
       gap: 10px;
+      min-width: 0;
+    }
+    .brand {
+      white-space: nowrap;
+      letter-spacing: 0.5px;
     }
     .status-badge {
-      font-size: 11px;
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       padding: 3px 8px;
-      border-radius: 12px;
+      border-radius: 999px;
       background: #ef4444;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      transition: background 0.3s;
+      color: #fff;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+      transition: background 0.25s, color 0.25s;
     }
     .status-badge.connected {
       background: #10b981;
-      color: #000;
-    }
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      font-size: 18px;
+      color: #022c22;
     }
     .settings-btn {
-      background: rgba(255,255,255,0.15);
-      border: none;
+      background: rgba(0,0,0,0.22);
+      border: 1px solid rgba(255,255,255,0.2);
       color: white;
-      padding: 6px 10px;
+      padding: 6px 11px;
       border-radius: 8px;
       cursor: pointer;
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 600;
+      touch-action: manipulation;
     }
+    .settings-btn:active {
+      background: rgba(0,0,0,0.38);
+    }
+
     /* Sozlamalar modali */
     .modal {
       display: none;
       position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0,0,0,0.75);
+      inset: 0;
+      background: rgba(0,0,0,0.78);
       z-index: 100;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
     }
     .modal.active {
       display: flex;
     }
     .modal-content {
-      background: #1e293b;
+      background: #0f172a;
       border-radius: 16px;
       padding: 20px;
       max-width: 400px;
       width: 100%;
       border: 1px solid #334155;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
     }
     .modal-content h3 {
-      margin-top: 0;
-      color: #14b8a6;
+      margin: 0 0 14px 0;
+      color: #2dd4bf;
+      font-size: 16px;
     }
     .input-group {
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .input-group label {
       display: block;
       font-size: 12px;
       color: #94a3b8;
-      margin-bottom: 4px;
+      margin-bottom: 5px;
     }
     .input-group input, .input-group select {
       width: 100%;
       padding: 10px;
-      background: #0f172a;
+      background: #020617;
       border: 1px solid #334155;
       border-radius: 8px;
-      color: white;
+      color: #f8fafc;
       font-size: 14px;
+      outline: none;
+    }
+    .input-group input:focus, .input-group select:focus {
+      border-color: #14b8a6;
+    }
+    .ip-presets {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .preset-btn {
+      padding: 8px 6px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .preset-btn.active-direct {
+      background: rgba(6, 95, 70, 0.5);
+      border-color: #34d399;
+      color: #a7f3d0;
+    }
+    .preset-btn.active-sta {
+      background: rgba(17, 94, 89, 0.5);
+      border-color: #2dd4bf;
+      color: #99f6e4;
+    }
+    .helper-text {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.4;
+      margin: 6px 0 0 0;
     }
     .modal-btns {
       display: flex;
       justify-content: flex-end;
       gap: 10px;
-      margin-top: 18px;
+      margin-top: 16px;
     }
     .btn-save {
       background: #0d9488;
       color: white;
       border: none;
-      padding: 8px 16px;
+      padding: 9px 16px;
       border-radius: 8px;
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 13px;
       cursor: pointer;
     }
     .btn-close {
-      background: #334155;
-      color: white;
-      border: none;
-      padding: 8px 16px;
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      padding: 9px 16px;
       border-radius: 8px;
+      font-size: 13px;
       cursor: pointer;
     }
 
-    /* Asosiy 3 ustunli qism */
-    .main {
+    /* Asosiy kokpit (Desktop / Planshet Landshaft: 3 ustun) */
+    .cockpit {
       flex: 1;
+      min-height: 0;
       display: grid;
-      grid-template-columns: 1.25fr 1fr 1.25fr;
+      grid-template-columns: 1.2fr 0.95fr 1.1fr;
+      grid-template-areas: "wheel center pedals";
       gap: 14px;
       padding: 14px;
-      height: calc(100vh - 52px);
-      max-width: 900px;
+      max-width: 1040px;
       margin: 0 auto;
       width: 100%;
+      overflow: hidden;
     }
-    /* Chap va O'ng ustunlar */
-    .left-col, .right-col {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    /* Asosiy boshqaruv tugmalari */
-    .ctrl-btn {
-      flex: 1;
-      background: #1e293b;
-      border: 2px solid #334155;
+    .panel {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(51, 65, 85, 0.85);
       border-radius: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
-      touch-action: none;
-      cursor: pointer;
-      transition: all 0.1s ease;
+      box-shadow: inset 0 1px 10px rgba(0,0,0,0.45);
+      min-height: 0;
     }
-    .ctrl-btn:active, .ctrl-btn.active {
-      background: #0d9488;
-      border-color: #14b8a6;
-      transform: scale(0.97);
-      box-shadow: 0 0 20px rgba(20, 184, 166, 0.6);
-    }
-    .ctrl-btn svg {
-      width: 58px;
-      height: 58px;
-      fill: #f8fafc;
-    }
-    .ctrl-btn span {
-      font-size: 11px;
-      font-family: monospace;
-      font-weight: bold;
-      color: #cbd5e1;
-      margin-top: 4px;
-    }
-
-    /* Diagonallar qatori */
-    .diag-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      height: 54px;
-    }
-    .diag-btn {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #2dd4bf;
-      font-size: 12px;
-      font-family: monospace;
-      font-weight: bold;
-      cursor: pointer;
-      touch-action: none;
-      transition: all 0.1s ease;
-    }
-    .diag-btn:active, .diag-btn.active {
-      background: #0d9488;
-      border-color: #14b8a6;
-      color: white;
-      transform: scale(0.96);
-    }
-
-    /* O'rta ustun */
-    .center-col {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 0;
-    }
-    .speed-box {
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 10px;
-      text-align: center;
-    }
-    .speed-title {
-      font-size: 11px;
+    .panel-title {
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: #94a3b8;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .speed-val {
-      font-size: 20px;
-      font-weight: 700;
-      color: #14b8a6;
-      margin: 2px 0;
-    }
-    input[type=range] {
-      width: 100%;
-      accent-color: #14b8a6;
-      height: 6px;
-      cursor: pointer;
-    }
-
-    /* Holat ko'rsatkichi */
-    .motion-indicator {
-      width: 100%;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(20, 184, 166, 0.4);
-      border-radius: 12px;
-      padding: 8px;
+      letter-spacing: 1.4px;
+      margin-bottom: 8px;
       text-align: center;
     }
-    .motion-indicator .lbl {
-      font-size: 10px;
-      color: #94a3b8;
-      font-family: monospace;
+
+    /* Chap ustun: Rul */
+    .wheel-panel {
+      grid-area: wheel;
+      justify-content: center;
+      gap: 10px;
     }
-    .motion-indicator .val {
-      font-size: 12px;
-      color: #2dd4bf;
-      font-weight: bold;
-      font-family: monospace;
-      margin-top: 2px;
+    .steer-pill {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(2, 6, 23, 0.92);
+      border: 1px solid #334155;
+      color: #22d3ee;
+    }
+    .wheel-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+    }
+    .nudge-btn {
+      width: 44px;
+      height: 82px;
+      flex-shrink: 0;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 20px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: none;
+      transition: background 0.1s, border-color 0.1s, color 0.1s, box-shadow 0.1s;
+    }
+    .nudge-btn.active {
+      background: rgba(0, 229, 255, 0.28);
+      border-color: #00e5ff;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.45);
+    }
+    .wheel-zone {
+      position: relative;
+      width: min(230px, 34vh, 56vw);
+      height: min(230px, 34vh, 56vw);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      cursor: grab;
+      transition: opacity 0.15s;
+    }
+    .wheel-zone:active {
+      cursor: grabbing;
+    }
+    .wheel-zone.locked {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+    .wheel-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 229, 255, 0.2);
+      background: rgba(2, 6, 23, 0.62);
+      box-shadow: inset 0 2px 12px rgba(0,0,0,0.65);
+      pointer-events: none;
+    }
+    .wheel-top-mark {
+      position: absolute;
+      top: -4px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 6px;
+      height: 12px;
+      border-radius: 999px;
+      background: #00e5ff;
+      box-shadow: 0 0 8px #00e5ff;
+      pointer-events: none;
+    }
+    .wheel-rotor {
+      width: 92%;
+      height: 92%;
+      pointer-events: none;
+      transition: transform 150ms ease-out;
+      will-change: transform;
+    }
+    .wheel-rotor.dragging {
+      transition: none;
+    }
+    .wheel-rotor svg {
+      width: 100%;
+      height: 100%;
+      filter: drop-shadow(0 6px 14px rgba(0,0,0,0.75));
+      pointer-events: none;
+    }
+    .wheel-rotor text {
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
-    /* Markaziy to'xtatish doirasi */
-    .car-circle {
-      width: 90px;
-      height: 90px;
+    /* O'rta ustun: PRND + Tezlik + Holat */
+    .center-panel {
+      grid-area: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .gear-wrap {
+      width: 100%;
+    }
+    .gear-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      max-width: 210px;
+      margin: 0 auto;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 8px;
+    }
+    .gear-btn {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 2px solid #1e293b;
+      background: #0f172a;
+      color: #64748b;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      touch-action: none;
+      transition: all 0.12s ease;
+    }
+    .gear-letter {
+      font-size: 20px;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .gear-meta {
+      font-size: 10px;
+      letter-spacing: 0.9px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .gear-dot {
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: radial-gradient(circle, #334155 30%, #1e293b 100%);
-      border: 3px solid #ef4444;
-      box-shadow: 0 4px 18px rgba(239, 68, 68, 0.4);
+      background: #334155;
+      pointer-events: none;
+    }
+    @keyframes dotPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .gear-btn.active .gear-dot {
+      animation: dotPulse 1.1s ease-in-out infinite;
+    }
+    .gear-btn.active-P {
+      background: rgba(225, 29, 72, 0.25);
+      border-color: #fb7185;
+      color: #fecdd3;
+      box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+    }
+    .gear-btn.active-P .gear-dot { background: #fb7185; }
+    .gear-btn.active-R {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: #fbbf24;
+      color: #fde68a;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+    }
+    .gear-btn.active-R .gear-dot { background: #fbbf24; }
+    .gear-btn.active-N {
+      background: rgba(71, 85, 105, 0.42);
+      border-color: #cbd5e1;
+      color: #ffffff;
+      box-shadow: 0 0 10px rgba(148, 163, 184, 0.35);
+    }
+    .gear-btn.active-N .gear-dot { background: #cbd5e1; }
+    .gear-btn.active-D {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: #34d399;
+      color: #a7f3d0;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.45);
+    }
+    .gear-btn.active-D .gear-dot { background: #34d399; }
+
+    .speed-box {
+      width: 100%;
+      background: rgba(2, 6, 23, 0.9);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 9px 11px;
+    }
+    .speed-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #94a3b8;
+      margin-bottom: 5px;
+    }
+    .speed-val {
+      color: #22d3ee;
+      font-weight: 800;
+      font-size: 12px;
+    }
+    .speed-slider {
+      width: 100%;
+      height: 8px;
+      accent-color: #22d3ee;
+      cursor: pointer;
+      touch-action: pan-x;
+      margin: 0;
+    }
+
+    .status-box {
+      width: 100%;
+      background: rgba(2, 6, 23, 0.92);
+      border: 1px solid rgba(34, 211, 238, 0.38);
+      border-radius: 12px;
+      padding: 8px 10px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .status-box .lbl {
+      font-size: 9px;
+      color: #94a3b8;
+      letter-spacing: 0.9px;
+    }
+    .status-box .val {
+      font-size: 12px;
+      font-weight: 900;
+      color: #22d3ee;
+      margin-top: 2px;
+      letter-spacing: 0.5px;
+    }
+    .status-box.hint .val {
+      color: #fcd34d;
+    }
+    .status-box.hint {
+      border-color: rgba(245, 158, 11, 0.65);
+    }
+    .status-box.brake .val {
+      color: #fda4af;
+    }
+    .status-box.brake {
+      border-color: rgba(244, 63, 94, 0.7);
+    }
+
+    /* O'ng ustun: Pedallar */
+    .pedals-panel {
+      grid-area: pedals;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pedals-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      width: 100%;
+      flex: 1;
+      max-width: 320px;
+      align-items: end;
+      min-height: 0;
+    }
+    .pedal-btn {
+      position: relative;
+      border-radius: 14px;
+      border: 2px solid;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 900;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: space-between;
+      padding: 12px 8px;
       cursor: pointer;
-      transition: transform 0.1s ease;
+      touch-action: none;
+      transition: transform 0.08s, background 0.1s, border-color 0.1s, box-shadow 0.1s, opacity 0.15s;
     }
-    .car-circle:active {
-      transform: scale(0.92);
-      background: #ef4444;
+    .pedal-treads {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      opacity: 0.85;
+      pointer-events: none;
     }
-    .car-circle svg {
-      width: 40px;
-      height: 40px;
-      fill: #f8fafc;
+    .pedal-tread {
+      height: 6px;
+      border-radius: 999px;
+      width: 100%;
     }
-    .car-circle span {
-      font-size: 10px;
-      font-weight: 800;
-      color: #ef4444;
-      margin-top: 2px;
-    }
-    .car-circle:active span {
-      color: #ffffff;
+    .pedal-label {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      pointer-events: none;
     }
 
-    /* Qo'shimcha tugmalar (Signal / Fara) */
-    .aux-row {
-      display: flex;
-      gap: 14px;
-      width: 100%;
-      justify-content: center;
+    /* TORMOZ pedali */
+    .pedal-brake {
+      height: min(230px, 78%);
+      min-height: 118px;
+      background: linear-gradient(to bottom, #1e293b, #020617);
+      border-color: rgba(244, 63, 94, 0.75);
+      color: #fda4af;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.45);
     }
-    .aux-btn {
-      width: 52px;
-      height: 52px;
-      border-radius: 12px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
+    .pedal-brake .pedal-tread {
+      background: rgba(244, 63, 94, 0.62);
     }
-    .aux-btn:active {
-      background: #334155;
-      transform: scale(0.95);
-    }
-    .aux-btn svg {
+    .pedal-brake svg {
       width: 24px;
       height: 24px;
-      fill: #94a3b8;
+      stroke: currentColor;
+      fill: none;
+      margin-bottom: 2px;
     }
-    .aux-btn.active {
-      background: #eab308;
+    .pedal-brake .pedal-main-txt {
+      font-size: 13px;
+      letter-spacing: 1.5px;
     }
-    .aux-btn.active svg {
-      fill: #000;
+    .pedal-brake.active {
+      background: #e11d48;
+      border-color: #fecdd3;
+      color: #ffffff;
+      transform: scale(0.95);
+      box-shadow: 0 0 24px rgba(244, 63, 94, 0.78);
+    }
+    .pedal-brake.active .pedal-tread {
+      background: rgba(255,255,255,0.85);
+    }
+
+    /* GAZ pedali */
+    .pedal-gas {
+      height: min(280px, 95%);
+      min-height: 138px;
+      background: linear-gradient(to bottom, #1e293b, #020617);
+      border-color: rgba(16, 185, 129, 0.75);
+      color: #6ee7b7;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.45);
+    }
+    .pedal-gas .pedal-tread {
+      background: rgba(52, 211, 153, 0.62);
+    }
+    .pedal-gas .pedal-main-txt {
+      font-size: 15px;
+      letter-spacing: 2px;
+    }
+    .pedal-gas .pedal-sub-txt {
+      font-size: 9px;
+      font-weight: 800;
+      opacity: 0.85;
+      letter-spacing: 0.8px;
+    }
+    .pedal-gas.reverse {
+      border-color: rgba(245, 158, 11, 0.78);
+      color: #fcd34d;
+    }
+    .pedal-gas.reverse .pedal-tread {
+      background: rgba(251, 191, 36, 0.62);
+    }
+    .pedal-gas.locked {
+      background: rgba(15, 23, 42, 0.72);
+      border-color: #334155;
+      color: #64748b;
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .pedal-gas.locked .pedal-tread {
+      background: rgba(100, 116, 139, 0.45);
+    }
+    .pedal-gas.active {
+      background: #10b981;
+      border-color: #a7f3d0;
+      color: #020617;
+      transform: scale(0.95);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.82);
+    }
+    .pedal-gas.active.reverse {
+      background: #f59e0b;
+      border-color: #fde68a;
+      color: #020617;
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.82);
+    }
+    .pedal-gas.active .pedal-tread {
+      background: rgba(2, 6, 23, 0.58);
+    }
+
+    /* Portret mobil ekran (<= 720px): 1 ekranga sigadigan vertikal kokpit */
+    @media (max-width: 720px) {
+      .cockpit {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr auto;
+        grid-template-areas:
+          "center"
+          "wheel"
+          "pedals";
+        gap: 8px;
+        padding: 8px;
+      }
+      .panel {
+        padding: 8px 10px;
+        border-radius: 13px;
+      }
+      .panel-title {
+        display: none;
+      }
+      .center-panel {
+        gap: 6px;
+      }
+      .gear-box {
+        flex-direction: row;
+        max-width: none;
+        padding: 4px;
+        gap: 5px;
+      }
+      .gear-btn {
+        justify-content: center;
+        padding: 8px 4px;
+      }
+      .gear-meta {
+        display: none;
+      }
+      .gear-letter {
+        font-size: 18px;
+      }
+      .status-row-mobile {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        width: 100%;
+      }
+      .speed-box {
+        padding: 5px 8px;
+      }
+      .status-box {
+        padding: 5px 6px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .status-box .val {
+        font-size: 11px;
+      }
+      .wheel-panel {
+        gap: 6px;
+      }
+      .wheel-zone {
+        width: min(195px, 31dvh, 58vw);
+        height: min(195px, 31dvh, 58vw);
+      }
+      .nudge-btn {
+        width: 40px;
+        height: 68px;
+      }
+      .pedals-panel {
+        padding: 8px;
+      }
+      .pedals-grid {
+        max-width: none;
+        gap: 10px;
+      }
+      .pedal-brake {
+        height: 112px;
+        min-height: 104px;
+        padding: 9px 6px;
+      }
+      .pedal-gas {
+        height: 132px;
+        min-height: 120px;
+        padding: 9px 6px;
+      }
+      .pedal-treads {
+        gap: 5px;
+      }
+      .pedal-tread {
+        height: 5px;
+      }
+      .pedal-tread.extra {
+        display: none;
+      }
+    }
+
+    @media (min-width: 721px) {
+      .status-row-mobile {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+      }
+    }
+
+    /* Kichik balandlikli landshaft telefonlar */
+    @media (max-height: 480px) and (min-width: 520px) {
+      .cockpit {
+        grid-template-columns: 1.15fr 0.9fr 1fr;
+        grid-template-rows: 1fr;
+        grid-template-areas: "wheel center pedals";
+        gap: 8px;
+        padding: 8px;
+      }
+      .panel {
+        padding: 8px;
+      }
+      .panel-title {
+        display: none;
+      }
+      .gear-box {
+        flex-direction: column;
+        padding: 5px;
+        gap: 4px;
+      }
+      .gear-btn {
+        padding: 6px 10px;
+      }
+      .gear-meta {
+        display: flex;
+      }
+      .gear-letter {
+        font-size: 16px;
+      }
+      .wheel-zone {
+        width: min(195px, 60dvh);
+        height: min(195px, 60dvh);
+      }
+      .pedal-brake {
+        height: 145px;
+        min-height: 100px;
+      }
+      .pedal-gas {
+        height: 175px;
+        min-height: 120px;
+      }
+      .status-row-mobile {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
     }
   </style>
 </head>
 <body>
 
   <!-- Yuqori sarlavha -->
-  <div class="header">
+  <header class="header">
     <div class="header-left">
-      <span>🛡️ QALQON</span>
+      <span class="brand">🛡️ QALQON</span>
       <span class="status-badge" id="statusBadge">ULANMOQDA...</span>
     </div>
-    <div class="header-right">
-      <button class="settings-btn" onclick="openSettings()">⚙️ Sozlash</button>
-    </div>
-  </div>
+    <button type="button" class="settings-btn" onclick="openSettings()">⚙️ Sozlash</button>
+  </header>
 
   <!-- Sozlamalar oynasi -->
   <div class="modal" id="settingsModal">
     <div class="modal-content">
       <h3>Boshqaruv Sozlamalari</h3>
-      
+
       <div class="input-group">
-        <label>Ulanish turi:</label>
+        <label for="connType">Ulanish turi:</label>
         <select id="connType" onchange="toggleConnType()">
           <option value="mqtt">Internet orqali (MQTT Cloud - Har qayerdan)</option>
-          <option value="http">Lokal Wi-Fi orqali (HTTP - Hotspotda)</option>
+          <option value="http">Lokal Wi-Fi orqali (ESP32 HTTP)</option>
         </select>
       </div>
 
       <div id="mqttSettings">
         <div class="input-group">
-          <label>MQTT Mavzusi (Topic):</label>
+          <label for="mqttTopic">MQTT Mavzusi (Topic):</label>
           <input type="text" id="mqttTopic" value="qalqon/robot/cmd">
         </div>
+        <p class="helper-text">ESP32 ham aynan shu mavzuga ulangan bo'lishi kerak.</p>
       </div>
 
       <div id="httpSettings" style="display: none;">
-        <div class="input-group">
-          <label>ESP32 Lokal IP Manzili:</label>
-          <input type="text" id="espIp" placeholder="192.168.43.50">
+        <div class="ip-presets">
+          <button type="button" class="preset-btn" id="presetDirect" onclick="pickEspIp('192.168.4.1')">
+            Direct (192.168.4.1)
+          </button>
+          <button type="button" class="preset-btn" id="presetSta" onclick="pickEspIp('192.168.43.50')">
+            Pi/Hotspot (43.50)
+          </button>
         </div>
+        <div class="input-group">
+          <label for="espIp">ESP32 Lokal IP Manzili:</label>
+          <input type="text" id="espIp" placeholder="192.168.43.50" oninput="highlightPresets()">
+        </div>
+        <p class="helper-text">
+          Raspberry Pi o'chiq bo'lganda planshetni <b>QALQON-DIRECT</b> Wi-Fi ga ulab <b>192.168.4.1</b> orqali boshqaring.
+        </p>
       </div>
 
       <div class="modal-btns">
-        <button class="btn-close" onclick="closeSettings()">Yopish</button>
-        <button class="btn-save" onclick="saveSettings()">Saqlash</button>
+        <button type="button" class="btn-close" onclick="closeSettings()">Yopish</button>
+        <button type="button" class="btn-save" onclick="saveSettings()">Saqlash</button>
       </div>
     </div>
   </div>
 
-  <!-- Boshqaruv tugmalari (3 ta ustun) -->
-  <div class="main">
-    <!-- Chap ustun: Oldinga, Diagonallar, Orqaga -->
-    <div class="left-col">
-      <div class="ctrl-btn" id="btnU">
-        <svg viewBox="0 0 24 24"><path d="M12 3L4 20l8-4 8 4z"/></svg>
-        <span>OLDINGA (W)</span>
-      </div>
+  <!-- Mashina Kokpit Boshqaruv Paneli -->
+  <main class="cockpit" id="cockpitRoot">
+    <!-- Rul Boshqaruvi -->
+    <section class="panel wheel-panel">
+      <div class="panel-title">Rul Boshqaruvi</div>
+      <div class="steer-pill" id="steerPill">TO'G'RI 0°</div>
 
-      <div class="diag-row">
-        <div class="diag-btn" id="btnUL">↖️ Egri Chap</div>
-        <div class="diag-btn" id="btnUR">Egri O'ng ↗️</div>
-      </div>
+      <div class="wheel-row">
+        <button
+          type="button"
+          class="nudge-btn"
+          id="nudgeLeft"
+          draggable="false"
+          aria-label="To'liq chapga"
+        >◄</button>
 
-      <div class="ctrl-btn" id="btnD">
-        <svg viewBox="0 0 24 24"><path d="M12 21L4 4l8 4 8-4z"/></svg>
-        <span>ORQAGA (S)</span>
-      </div>
-    </div>
-
-    <!-- O'rta ustun: Tezlik, STOP, Holat, Signal, Chiroq -->
-    <div class="center-col">
-      <div class="speed-box">
-        <div class="speed-title">Tezlik Quvvati</div>
-        <div class="speed-val"><span id="spdTxt">100</span>%</div>
-        <input type="range" min="25" max="100" value="100" id="spdRange" oninput="changeSpeed(this.value)">
-      </div>
-
-      <div class="motion-indicator">
-        <div class="lbl">JORIY HARAKAT:</div>
-        <div class="val" id="motionTxt">To'xtab turibdi (STOP)</div>
-      </div>
-
-      <div class="car-circle" onclick="stopAll()">
-        <svg viewBox="0 0 24 24">
-          <path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"/>
-        </svg>
-        <span>STOP</span>
-      </div>
-
-      <div class="aux-row">
-        <div class="aux-btn" id="btnHorn" onclick="toggleAux('HORN')">
-          <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+        <div
+          class="wheel-zone locked"
+          id="wheelZone"
+          draggable="false"
+          aria-label="Rulni chapga yoki o'ngga burang"
+        >
+          <div class="wheel-track"></div>
+          <div class="wheel-top-mark"></div>
+          <div class="wheel-rotor" id="wheelRotor">
+            <svg viewBox="0 0 200 200" aria-hidden="true">
+              <defs>
+                <radialGradient id="rimGrad" cx="50%" cy="35%" r="65%">
+                  <stop offset="0%" stop-color="#334155" />
+                  <stop offset="65%" stop-color="#0f172a" />
+                  <stop offset="100%" stop-color="#020617" />
+                </radialGradient>
+                <linearGradient id="spokeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#64748b" />
+                  <stop offset="50%" stop-color="#334155" />
+                  <stop offset="100%" stop-color="#1e293b" />
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="url(#rimGrad)" stroke-width="20" />
+              <circle cx="100" cy="100" r="92" fill="none" stroke="#334155" stroke-width="2" id="wheelOuterRing" />
+              <circle cx="100" cy="100" r="72" fill="none" stroke="#1e293b" stroke-width="1.5" />
+              <rect x="93" y="8" width="14" height="22" rx="3" fill="#00e5ff" />
+              <path d="M 22 76 Q 14 100 22 124" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" />
+              <path d="M 178 76 Q 186 100 178 124" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" />
+              <path d="M 24 94 L 84 94 L 84 112 L 24 108 Z" fill="url(#spokeGrad)" stroke="#475569" stroke-width="1" />
+              <path d="M 176 94 L 116 94 L 116 112 L 176 108 Z" fill="url(#spokeGrad)" stroke="#475569" stroke-width="1" />
+              <path d="M 88 118 L 112 118 L 108 176 L 92 176 Z" fill="url(#spokeGrad)" stroke="#475569" stroke-width="1" />
+              <circle cx="100" cy="100" r="28" fill="#0f172a" stroke="#475569" stroke-width="2.5" />
+              <circle cx="100" cy="100" r="22" fill="none" stroke="#00e5ff" stroke-width="1" stroke-opacity="0.6" />
+              <text x="100" y="98" text-anchor="middle" fill="#00e5ff" font-size="8.5" font-weight="800" font-family="monospace" letter-spacing="1">QALQON</text>
+              <text x="100" y="110" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700" font-family="monospace" id="wheelGearText">P</text>
+            </svg>
+          </div>
         </div>
-        <div class="aux-btn" id="btnLight" onclick="toggleAux('LIGHT')">
-          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z"/></svg>
+
+        <button
+          type="button"
+          class="nudge-btn"
+          id="nudgeRight"
+          draggable="false"
+          aria-label="To'liq o'ngga"
+        >►</button>
+      </div>
+    </section>
+
+    <!-- Uzatmalar qutisi (PRND) + Tezlik + Holat -->
+    <section class="panel center-panel">
+      <div class="gear-wrap">
+        <div class="panel-title">Uzatmalar Qutisi (PRND)</div>
+        <div class="gear-box">
+          <button type="button" class="gear-btn active active-P" id="gearP" draggable="false" aria-label="Park">
+            <span class="gear-letter">P</span>
+            <span class="gear-meta">PARK <span class="gear-dot"></span></span>
+          </button>
+          <button type="button" class="gear-btn" id="gearR" draggable="false" aria-label="Reverse">
+            <span class="gear-letter">R</span>
+            <span class="gear-meta">REVERSE <span class="gear-dot"></span></span>
+          </button>
+          <button type="button" class="gear-btn" id="gearN" draggable="false" aria-label="Neutral">
+            <span class="gear-letter">N</span>
+            <span class="gear-meta">NEUTRAL <span class="gear-dot"></span></span>
+          </button>
+          <button type="button" class="gear-btn" id="gearD" draggable="false" aria-label="Drive">
+            <span class="gear-letter">D</span>
+            <span class="gear-meta">DRIVE <span class="gear-dot"></span></span>
+          </button>
         </div>
       </div>
-    </div>
 
-    <!-- O'ng ustun: Chapga, Diagonallar, O'ngga -->
-    <div class="right-col">
-      <div class="ctrl-btn" id="btnL">
-        <svg viewBox="0 0 24 24" style="transform: rotate(-90deg);"><path d="M12 3L4 20l8-4 8 4z"/></svg>
-        <span>CHAPGA (A)</span>
-      </div>
+      <div class="status-row-mobile">
+        <div class="speed-box">
+          <div class="speed-head">
+            <span>TEZLIK QUVVATI</span>
+            <span class="speed-val"><span id="spdTxt">100</span>%</span>
+          </div>
+          <input type="range" class="speed-slider" min="25" max="100" value="100" id="spdRange" oninput="changeSpeed(this.value)">
+        </div>
 
-      <div class="diag-row">
-        <div class="diag-btn" id="btnDL">↙️ Orqa-Chap</div>
-        <div class="diag-btn" id="btnDR">Orqa-O'ng ↘️</div>
+        <div class="status-box" id="statusBox">
+          <div class="lbl">HOLAT</div>
+          <div class="val" id="motionTxt">PARK (QULFLANGAN)</div>
+        </div>
       </div>
+    </section>
 
-      <div class="ctrl-btn" id="btnR">
-        <svg viewBox="0 0 24 24" style="transform: rotate(90deg);"><path d="M12 3L4 20l8-4 8 4z"/></svg>
-        <span>O'NGGA (D)</span>
+    <!-- Pedallar (Multi-touch) -->
+    <section class="panel pedals-panel">
+      <div class="panel-title">Pedallar (Multi-Touch)</div>
+      <div class="pedals-grid">
+        <button
+          type="button"
+          class="pedal-btn pedal-brake"
+          id="pedalBrake"
+          draggable="false"
+          aria-label="Tormoz"
+        >
+          <div class="pedal-treads">
+            <div class="pedal-tread"></div>
+            <div class="pedal-tread"></div>
+            <div class="pedal-tread extra"></div>
+            <div class="pedal-tread extra"></div>
+          </div>
+          <div class="pedal-label">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span class="pedal-main-txt">TORMOZ</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          class="pedal-btn pedal-gas locked"
+          id="pedalGas"
+          draggable="false"
+          aria-label="Gaz"
+        >
+          <div class="pedal-treads">
+            <div class="pedal-tread"></div>
+            <div class="pedal-tread"></div>
+            <div class="pedal-tread"></div>
+            <div class="pedal-tread extra"></div>
+            <div class="pedal-tread extra"></div>
+          </div>
+          <div class="pedal-label">
+            <span class="pedal-main-txt">GAZ</span>
+            <span class="pedal-sub-txt" id="gasSubTxt">BLOK</span>
+          </div>
+        </button>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <script>
-    // Konfiguratsiya
+    // Mobil / planshetda bosib turganda kontekst menyu va matn belgilashni to'liq bloklash
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+    document.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+    });
+    document.addEventListener('selectstart', (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        e.preventDefault();
+      }
+    });
+
+    // Konfiguratsiya (avvalgi localStorage kalitlari saqlangan)
     let connType = localStorage.getItem('qalqon_conn_type') || 'mqtt';
     let mqttTopic = localStorage.getItem('qalqon_mqtt_topic') || 'qalqon/robot/cmd';
     let espIp = localStorage.getItem('qalqon_esp_ip') || '192.168.43.50';
 
+    const MAX_ANGLE = 135;
+    const STEER_DEADZONE = 12;
+    const HEARTBEAT_MS = 200;
+
     let mqttClient = null;
     let heartbeatTimer = null;
-    let currentCmd = 'S';
-    let hornActive = false;
-    let lightActive = false;
+    let hintTimer = null;
 
-    // Ko'p tugmali holat registri (Multi-touch va klaviatura)
-    const inputs = {
-      fwd: false,
-      back: false,
-      left: false,
-      right: false
-    };
+    // Kokpit holati
+    let gear = 'P'; // 'P' | 'R' | 'N' | 'D'
+    let steer = 0;  // -100..+100
+    let gas = false;
+    let brake = false;
+    let hint = '';
+    let activeCmd = 'S';
+    let lastDrive = { x: 0, y: 0, cmd: 'S' };
 
+    // Rul pointer holati
+    let wheelPointerId = null;
+    let wheelLastAngle = 0;
+    let wheelAngleDeg = 0;
+    let wheelStartClientX = 0;
+    let wheelStartDeg = 0;
+
+    // DOM elementlari
     const statusBadge = document.getElementById('statusBadge');
     const motionTxt = document.getElementById('motionTxt');
+    const statusBox = document.getElementById('statusBox');
+    const steerPill = document.getElementById('steerPill');
+    const wheelZone = document.getElementById('wheelZone');
+    const wheelRotor = document.getElementById('wheelRotor');
+    const wheelOuterRing = document.getElementById('wheelOuterRing');
+    const wheelGearText = document.getElementById('wheelGearText');
+    const nudgeLeft = document.getElementById('nudgeLeft');
+    const nudgeRight = document.getElementById('nudgeRight');
+    const pedalBrake = document.getElementById('pedalBrake');
+    const pedalGas = document.getElementById('pedalGas');
+    const gasSubTxt = document.getElementById('gasSubTxt');
 
-    // MQTT Ulanishi
+    // MQTT ulanish
     function initMQTT() {
-      if (mqttClient) mqttClient.end();
+      if (mqttClient) mqttClient.end(true);
       statusBadge.innerText = 'ULANMOQDA...';
       statusBadge.classList.remove('connected');
+
+      if (typeof mqtt === 'undefined') {
+        statusBadge.innerText = 'KUTUBXONA XATOSI';
+        return;
+      }
 
       mqttClient = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
         clientId: 'qalqon_web_' + Math.random().toString(16).substr(2, 8),
@@ -501,8 +1092,7 @@
         statusBadge.classList.add('connected');
       });
 
-      mqttClient.on('error', (err) => {
-        console.error('MQTT Xatosi:', err);
+      mqttClient.on('error', () => {
         statusBadge.innerText = 'XATOLIK';
         statusBadge.classList.remove('connected');
       });
@@ -520,72 +1110,315 @@
           mqttClient.publish(mqttTopic, cmdStr);
         }
       } else {
-        fetch('http://' + espIp + '/move?dir=' + cmdStr, { mode: 'no-cors' }).catch(() => {});
+        fetch('http://' + espIp + '/move?dir=' + encodeURIComponent(cmdStr), { mode: 'no-cors' }).catch(() => {});
       }
     }
 
-    // Harakat kombinatsiyasini hisoblash (Multi-touch birlashtirish)
-    function evaluateInputs() {
-      let nextCmd = 'S';
-
-      if (inputs.fwd && !inputs.back) {
-        if (inputs.left && !inputs.right) nextCmd = 'G'; // Oldinga-chapga silliq burilish
-        else if (inputs.right && !inputs.left) nextCmd = 'I'; // Oldinga-o'ngga silliq burilish
-        else nextCmd = 'F'; // To'g'ri oldinga
-      } else if (inputs.back && !inputs.fwd) {
-        if (inputs.left && !inputs.right) nextCmd = 'H'; // Orqaga-chapga
-        else if (inputs.right && !inputs.left) nextCmd = 'J'; // Orqaga-o'ngga
-        else nextCmd = 'B'; // To'g'ri orqaga
-      } else if (inputs.left && !inputs.right) {
-        nextCmd = 'L'; // Joyida chapga tank-burilish
-      } else if (inputs.right && !inputs.left) {
-        nextCmd = 'R'; // Joyida o'ngga tank-burilish
-      } else {
-        nextCmd = 'S'; // To'xtash
+    function sendDriveVector(x, y) {
+      if (x === 0 && y === 0) {
+        sendRawCommand('S');
+        return;
       }
-
-      // Tugmalar vizual holatini yangilash
-      document.getElementById('btnU').classList.toggle('active', inputs.fwd);
-      document.getElementById('btnD').classList.toggle('active', inputs.back);
-      document.getElementById('btnL').classList.toggle('active', inputs.left);
-      document.getElementById('btnR').classList.toggle('active', inputs.right);
-      document.getElementById('btnUL').classList.toggle('active', inputs.fwd && inputs.left);
-      document.getElementById('btnUR').classList.toggle('active', inputs.fwd && inputs.right);
-      document.getElementById('btnDL').classList.toggle('active', inputs.back && inputs.left);
-      document.getElementById('btnDR').classList.toggle('active', inputs.back && inputs.right);
-
-      // Holat matnini yangilash
-      const labels = {
-        F: "To'g'ri Oldinga (⬆️)",
-        B: "Orqaga (⬇️)",
-        L: "Joyida Chapga (↺)",
-        R: "Joyida O'ngga (↻)",
-        G: "Oldinga-Chapga Silliq (↖️)",
-        I: "Oldinga-O'ngga Silliq (↗️)",
-        H: "Orqaga-Chapga (↙️)",
-        J: "Orqaga-O'ngga (↘️)",
-        S: "To'xtab turibdi (STOP)"
-      };
-      motionTxt.innerText = labels[nextCmd] || "STOP";
-
-      if (nextCmd !== currentCmd) {
-        currentCmd = nextCmd;
-        if (nextCmd === 'S') {
-          if (heartbeatTimer) {
-            clearInterval(heartbeatTimer);
-            heartbeatTimer = null;
-          }
-          sendRawCommand('S');
-        } else {
-          sendRawCommand(nextCmd);
-          if (heartbeatTimer) clearInterval(heartbeatTimer);
-          heartbeatTimer = setInterval(() => {
-            if (currentCmd !== 'S') sendRawCommand(currentCmd);
-          }, 250);
+      if (connType === 'mqtt') {
+        if (mqttClient && mqttClient.connected) {
+          mqttClient.publish(mqttTopic, 'J:' + x + ',' + y);
         }
+      } else {
+        fetch('http://' + espIp + '/move?x=' + x + '&y=' + y, { mode: 'no-cors' }).catch(() => {});
       }
     }
 
+    function computeDrive(g, st, isGas, isBrake) {
+      if (isBrake || g === 'P' || g === 'N') {
+        return { x: 0, y: 0, cmd: 'S' };
+      }
+      const s = Math.abs(st) < STEER_DEADZONE ? 0 : Math.round(Math.max(-100, Math.min(100, st)));
+
+      if (g === 'D') {
+        if (isGas) {
+          const cmd = s <= -25 ? 'G' : s >= 25 ? 'I' : 'F';
+          return { x: s, y: 100, cmd };
+        }
+        if (s !== 0) {
+          return { x: s, y: 0, cmd: s < 0 ? 'L' : 'R' };
+        }
+        return { x: 0, y: 0, cmd: 'S' };
+      }
+
+      // g === 'R'
+      if (isGas) {
+        const cmd = s <= -25 ? 'H' : s >= 25 ? 'J' : 'B';
+        return { x: s, y: -100, cmd };
+      }
+      if (s !== 0) {
+        return { x: s, y: 0, cmd: s < 0 ? 'L' : 'R' };
+      }
+      return { x: 0, y: 0, cmd: 'S' };
+    }
+
+    function getMotionText(g, cmd, isBrake) {
+      if (isBrake) return 'TORMOZ (STOP)';
+      if (g === 'P') return 'PARK (QULFLANGAN)';
+      if (g === 'N') return 'NEYTRAL';
+      switch (cmd) {
+        case 'F': return 'OLDINGA';
+        case 'G': return 'OLDINGA-CHAP';
+        case 'I': return "OLDINGA-O'NG";
+        case 'B': return 'ORQAGA';
+        case 'H': return 'ORQAGA-CHAP';
+        case 'J': return "ORQAGA-O'NG";
+        case 'L': return 'CHAPGA BURILISH';
+        case 'R': return "O'NGGA BURILISH";
+        default: return g === 'D' ? 'DRIVE — TAYYOR' : 'REVERSE — TAYYOR';
+      }
+    }
+
+    function shortestDeltaDeg(prev, next) {
+      let d = next - prev;
+      while (d > 180) d -= 360;
+      while (d < -180) d += 360;
+      return d;
+    }
+
+    function showHint(msg) {
+      hint = msg;
+      renderUI();
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => {
+        hint = '';
+        renderUI();
+      }, 2200);
+    }
+
+    function clearHeartbeat() {
+      if (heartbeatTimer !== null) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+    }
+
+    function renderUI() {
+      const locked = gear === 'P' || gear === 'N';
+      const degDisplay = Math.round((steer / 100) * MAX_ANGLE);
+
+      // Rul holati
+      wheelRotor.style.transform = 'rotate(' + degDisplay + 'deg)';
+      wheelZone.classList.toggle('locked', locked);
+      wheelOuterRing.setAttribute('stroke', Math.abs(steer) >= STEER_DEADZONE ? '#00e5ff' : '#334155');
+      wheelGearText.textContent = gear;
+
+      if (Math.abs(steer) < STEER_DEADZONE) {
+        steerPill.innerText = "TO'G'RI 0°";
+      } else if (steer < 0) {
+        steerPill.innerText = 'CHAP ' + Math.abs(steer) + '% (' + degDisplay + '°)';
+      } else {
+        steerPill.innerText = "O'NG " + steer + '% (+' + degDisplay + '°)';
+      }
+
+      nudgeLeft.classList.toggle('active', steer <= -80);
+      nudgeRight.classList.toggle('active', steer >= 80);
+
+      // Uzatmalar (PRND)
+      ['P', 'R', 'N', 'D'].forEach((g) => {
+        const btn = document.getElementById('gear' + g);
+        const isAct = gear === g;
+        btn.classList.toggle('active', isAct);
+        btn.classList.toggle('active-' + g, isAct);
+      });
+
+      // Pedallar
+      pedalBrake.classList.toggle('active', brake);
+      pedalGas.classList.toggle('locked', locked);
+      pedalGas.classList.toggle('reverse', gear === 'R');
+      pedalGas.classList.toggle('active', !locked && gas);
+      gasSubTxt.innerText = locked ? 'BLOK' : (gear === 'R' ? 'ORQAGA' : 'OLDINGA');
+
+      // Holat oynasi
+      statusBox.classList.toggle('hint', Boolean(hint));
+      statusBox.classList.toggle('brake', !hint && brake);
+      motionTxt.innerText = hint || getMotionText(gear, activeCmd, brake);
+    }
+
+    function syncDrive(forceStopIfIdle) {
+      const next = computeDrive(gear, steer, gas, brake);
+      const changed = next.x !== lastDrive.x || next.y !== lastDrive.y || next.cmd !== lastDrive.cmd;
+      lastDrive = next;
+      activeCmd = next.cmd;
+      renderUI();
+
+      if (next.cmd === 'S') {
+        clearHeartbeat();
+        if (changed || forceStopIfIdle) {
+          sendRawCommand('S');
+        }
+        return;
+      }
+
+      if (changed) {
+        sendDriveVector(next.x, next.y);
+      }
+
+      if (heartbeatTimer === null) {
+        heartbeatTimer = setInterval(() => {
+          if (lastDrive.cmd === 'S') {
+            clearHeartbeat();
+            return;
+          }
+          sendDriveVector(lastDrive.x, lastDrive.y);
+        }, HEARTBEAT_MS);
+      }
+    }
+
+    function applyGear(nextGear) {
+      if (gear === nextGear) return;
+      gear = nextGear;
+      if (nextGear === 'P' || nextGear === 'N') {
+        gas = false;
+        steer = 0;
+        wheelAngleDeg = 0;
+        wheelRotor.classList.remove('dragging');
+        syncDrive(true);
+      } else {
+        hint = '';
+        syncDrive(false);
+      }
+    }
+
+    function setSteerValue(pct) {
+      const clamped = Math.round(Math.max(-100, Math.min(100, pct)));
+      wheelAngleDeg = (clamped / 100) * MAX_ANGLE;
+      steer = clamped;
+      syncDrive(false);
+    }
+
+    // PRND tugmalari
+    ['P', 'R', 'N', 'D'].forEach((g) => {
+      const btn = document.getElementById('gear' + g);
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        applyGear(g);
+      });
+    });
+
+    // Rul pointer boshqaruvi (aylana burchak + markazda gorizontal surish)
+    wheelZone.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (wheelPointerId !== null) return;
+      if (gear === 'P' || gear === 'N') {
+        showHint('Burish uchun D yoki R ni tanlang');
+        return;
+      }
+      try { wheelZone.setPointerCapture(e.pointerId); } catch (_) {}
+      const rect = wheelZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      wheelPointerId = e.pointerId;
+      wheelLastAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+      wheelStartClientX = e.clientX;
+      wheelStartDeg = wheelAngleDeg;
+      wheelRotor.classList.add('dragging');
+    });
+
+    wheelZone.addEventListener('pointermove', (e) => {
+      if (wheelPointerId !== e.pointerId) return;
+      const rect = wheelZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+
+      let nextDeg = wheelAngleDeg;
+      if (dist > rect.width * 0.16) {
+        const curAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+        const delta = shortestDeltaDeg(wheelLastAngle, curAngle);
+        wheelLastAngle = curAngle;
+        nextDeg = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, wheelAngleDeg + delta));
+      } else {
+        const dragDx = e.clientX - wheelStartClientX;
+        nextDeg = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, wheelStartDeg + dragDx * 2.2));
+        wheelLastAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      }
+
+      wheelAngleDeg = nextDeg;
+      const pct = Math.round((nextDeg / MAX_ANGLE) * 100);
+      if (pct !== steer) {
+        steer = pct;
+        syncDrive(false);
+      }
+    });
+
+    function releaseWheel(e) {
+      if (wheelPointerId !== e.pointerId) return;
+      try { wheelZone.releasePointerCapture(e.pointerId); } catch (_) {}
+      wheelPointerId = null;
+      wheelRotor.classList.remove('dragging');
+      setSteerValue(0);
+    }
+    wheelZone.addEventListener('pointerup', releaseWheel);
+    wheelZone.addEventListener('pointercancel', releaseWheel);
+
+    // Chap / O'ng tezkor tugmalar
+    function bindNudge(el, dir) {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (gear === 'P' || gear === 'N') {
+          showHint('Burish uchun D yoki R ni tanlang');
+          return;
+        }
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        wheelRotor.classList.add('dragging');
+        setSteerValue(dir);
+      });
+      const up = (e) => {
+        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+        wheelRotor.classList.remove('dragging');
+        setSteerValue(0);
+      };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+    }
+    bindNudge(nudgeLeft, -100);
+    bindNudge(nudgeRight, 100);
+
+    // GAZ pedali
+    pedalGas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (gear === 'P' || gear === 'N') {
+        showHint('Yurish uchun D yoki R ni tanlang');
+        return;
+      }
+      try { pedalGas.setPointerCapture(e.pointerId); } catch (_) {}
+      gas = true;
+      syncDrive(false);
+    });
+    function releaseGas(e) {
+      try { pedalGas.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!gas) return;
+      gas = false;
+      syncDrive(false);
+    }
+    pedalGas.addEventListener('pointerup', releaseGas);
+    pedalGas.addEventListener('pointercancel', releaseGas);
+
+    // TORMOZ pedali
+    pedalBrake.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { pedalBrake.setPointerCapture(e.pointerId); } catch (_) {}
+      brake = true;
+      gas = false;
+      syncDrive(true);
+    });
+    function releaseBrake(e) {
+      try { pedalBrake.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!brake) return;
+      brake = false;
+      syncDrive(false);
+    }
+    pedalBrake.addEventListener('pointerup', releaseBrake);
+    pedalBrake.addEventListener('pointercancel', releaseBrake);
+
+    // Tezlik o'zgartirish
     function changeSpeed(val) {
       document.getElementById('spdTxt').innerText = val;
       const pwm = Math.round((val / 100) * 255);
@@ -596,83 +1429,82 @@
       }
     }
 
-    function stopAll() {
-      inputs.fwd = false;
-      inputs.back = false;
-      inputs.left = false;
-      inputs.right = false;
-      evaluateInputs();
-    }
-
-    function toggleAux(type) {
-      if (type === 'HORN') {
-        hornActive = !hornActive;
-        document.getElementById('btnHorn').classList.toggle('active', hornActive);
-        sendRawCommand(hornActive ? 'HORN_ON' : 'HORN_OFF');
-      } else if (type === 'LIGHT') {
-        lightActive = !lightActive;
-        document.getElementById('btnLight').classList.toggle('active', lightActive);
-        sendRawCommand(lightActive ? 'LIGHT_ON' : 'LIGHT_OFF');
+    // Xavfsiz to'xtash (fokus yo'qolganda yoki tab yashiringanda)
+    function emergencyRelease() {
+      wheelPointerId = null;
+      wheelRotor.classList.remove('dragging');
+      steer = 0;
+      wheelAngleDeg = 0;
+      gas = false;
+      brake = false;
+      clearHeartbeat();
+      if (lastDrive.cmd !== 'S') {
+        lastDrive = { x: 0, y: 0, cmd: 'S' };
+        activeCmd = 'S';
+        sendRawCommand('S');
       }
+      renderUI();
     }
+    window.addEventListener('blur', emergencyRelease);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) emergencyRelease();
+    });
 
-    // Touch va Mouse bog'lash
-    function bindInput(elemId, key) {
-      const el = document.getElementById(elemId);
-      el.addEventListener('touchstart', (e) => { e.preventDefault(); inputs[key] = true; evaluateInputs(); }, {passive: false});
-      el.addEventListener('touchend', (e) => { e.preventDefault(); inputs[key] = false; evaluateInputs(); }, {passive: false});
-      el.addEventListener('touchcancel', (e) => { e.preventDefault(); inputs[key] = false; evaluateInputs(); }, {passive: false});
-      el.addEventListener('mousedown', () => { inputs[key] = true; evaluateInputs(); });
-      el.addEventListener('mouseup', () => { inputs[key] = false; evaluateInputs(); });
-      el.addEventListener('mouseleave', () => { if (inputs[key]) { inputs[key] = false; evaluateInputs(); } });
-    }
-
-    function bindDiagonal(elemId, k1, k2) {
-      const el = document.getElementById(elemId);
-      el.addEventListener('touchstart', (e) => { e.preventDefault(); inputs[k1] = true; inputs[k2] = true; evaluateInputs(); }, {passive: false});
-      el.addEventListener('touchend', (e) => { e.preventDefault(); inputs[k1] = false; inputs[k2] = false; evaluateInputs(); }, {passive: false});
-      el.addEventListener('touchcancel', (e) => { e.preventDefault(); inputs[k1] = false; inputs[k2] = false; evaluateInputs(); }, {passive: false});
-      el.addEventListener('mousedown', () => { inputs[k1] = true; inputs[k2] = true; evaluateInputs(); });
-      el.addEventListener('mouseup', () => { inputs[k1] = false; inputs[k2] = false; evaluateInputs(); });
-      el.addEventListener('mouseleave', () => { inputs[k1] = false; inputs[k2] = false; evaluateInputs(); });
-    }
-
-    bindInput('btnU', 'fwd');
-    bindInput('btnD', 'back');
-    bindInput('btnL', 'left');
-    bindInput('btnR', 'right');
-
-    bindDiagonal('btnUL', 'fwd', 'left');
-    bindDiagonal('btnUR', 'fwd', 'right');
-    bindDiagonal('btnDL', 'back', 'left');
-    bindDiagonal('btnDR', 'back', 'right');
-
-    // Klaviatura boshqaruvi
+    // Klaviatura boshqaruvi (1=P, 2=R, 3=N, 4=D, W/↑=GAZ, S/↓/Space=TORMOZ, A/←=Chap, D/→=O'ng)
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
-      if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
-      if (k === 'w' || k === 'arrowup') { inputs.fwd = true; evaluateInputs(); }
-      else if (k === 's' || k === 'arrowdown') { inputs.back = true; evaluateInputs(); }
-      else if (k === 'a' || k === 'arrowleft') { inputs.left = true; evaluateInputs(); }
-      else if (k === 'd' || k === 'arrowright') { inputs.right = true; evaluateInputs(); }
-      else if (k === ' ') stopAll();
+      if (k === '1') applyGear('P');
+      else if (k === '2') applyGear('R');
+      else if (k === '3') applyGear('N');
+      else if (k === '4') applyGear('D');
+      else if (k === 'w' || k === 'arrowup') {
+        if (gear === 'P' || gear === 'N') showHint('Yurish uchun D yoki R ni tanlang');
+        else { gas = true; syncDrive(false); }
+      } else if (k === 's' || k === 'arrowdown' || k === ' ') {
+        brake = true;
+        gas = false;
+        syncDrive(true);
+      } else if (k === 'a' || k === 'arrowleft') {
+        if (gear === 'P' || gear === 'N') showHint('Burish uchun D yoki R ni tanlang');
+        else setSteerValue(-100);
+      } else if (k === 'd' || k === 'arrowright') {
+        if (gear === 'P' || gear === 'N') showHint('Burish uchun D yoki R ni tanlang');
+        else setSteerValue(100);
+      }
     });
 
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
-      if (k === 'w' || k === 'arrowup') { inputs.fwd = false; evaluateInputs(); }
-      else if (k === 's' || k === 'arrowdown') { inputs.back = false; evaluateInputs(); }
-      else if (k === 'a' || k === 'arrowleft') { inputs.left = false; evaluateInputs(); }
-      else if (k === 'd' || k === 'arrowright') { inputs.right = false; evaluateInputs(); }
+      if (k === 'w' || k === 'arrowup') {
+        if (gas) { gas = false; syncDrive(false); }
+      } else if (k === 's' || k === 'arrowdown' || k === ' ') {
+        if (brake) { brake = false; syncDrive(false); }
+      } else if (k === 'a' || k === 'arrowleft' || k === 'd' || k === 'arrowright') {
+        if (steer !== 0) setSteerValue(0);
+      }
     });
 
     // Sozlamalar modal boshqaruvi
+    function highlightPresets() {
+      const val = document.getElementById('espIp').value.trim();
+      document.getElementById('presetDirect').classList.toggle('active-direct', val === '192.168.4.1');
+      document.getElementById('presetSta').classList.toggle('active-sta', val === '192.168.43.50');
+    }
+
+    function pickEspIp(ip) {
+      document.getElementById('espIp').value = ip;
+      highlightPresets();
+    }
+
     function openSettings() {
       document.getElementById('connType').value = connType;
       document.getElementById('mqttTopic').value = mqttTopic;
       document.getElementById('espIp').value = espIp;
       toggleConnType();
+      highlightPresets();
       document.getElementById('settingsModal').classList.add('active');
     }
 
@@ -688,8 +1520,8 @@
 
     function saveSettings() {
       connType = document.getElementById('connType').value;
-      mqttTopic = document.getElementById('mqttTopic').value.trim();
-      espIp = document.getElementById('espIp').value.trim();
+      mqttTopic = document.getElementById('mqttTopic').value.trim() || 'qalqon/robot/cmd';
+      espIp = document.getElementById('espIp').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || '192.168.43.50';
 
       localStorage.setItem('qalqon_conn_type', connType);
       localStorage.setItem('qalqon_mqtt_topic', mqttTopic);
@@ -700,13 +1532,17 @@
       if (connType === 'mqtt') {
         initMQTT();
       } else {
-        if (mqttClient) mqttClient.end();
+        if (mqttClient) {
+          mqttClient.end(true);
+          mqttClient = null;
+        }
         statusBadge.innerText = 'LOKAL (HTTP)';
         statusBadge.classList.add('connected');
       }
     }
 
-    // Boshlang'ich yuklash
+    // Boshlang'ich holat
+    renderUI();
     if (connType === 'mqtt') {
       initMQTT();
     } else {
