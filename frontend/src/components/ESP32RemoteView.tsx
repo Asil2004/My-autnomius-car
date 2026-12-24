@@ -1,17 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   Sliders,
   Settings,
-  OctagonAlert,
   LogOut,
   ExternalLink,
-  Shield,
-  Compass
+  Shield
 } from 'lucide-react';
+import type { MecanumCommand } from '../types/robot';
+import { CarCockpitControl } from './CarCockpitControl';
 import { tacticalAudio } from '../services/audioService';
 
 interface ESP32RemoteViewProps {
@@ -34,17 +30,10 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
   const [connected, setConnected] = useState(false);
   const [statusText, setStatusText] = useState('ULANMOQDA...');
   const [speed, setSpeed] = useState<number>(100);
-  const [currentCmd, setCurrentCmd] = useState<string>('S');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Ko'p tugmali (Multi-touch va klaviatura) holat registri
   const inputState = useRef({
-    fwd: false,
-    back: false,
-    left: false,
-    right: false
-  });
-  const [activeKeys, setActiveKeys] = useState({
     fwd: false,
     back: false,
     left: false,
@@ -152,7 +141,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
   // ============================================================================
   const evaluateMovement = useCallback(() => {
     const { fwd, back, left, right } = inputState.current;
-    setActiveKeys({ fwd, back, left, right });
 
     let nextCmd = 'S';
 
@@ -182,7 +170,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
 
     if (nextCmd !== currentCmdRef.current) {
       currentCmdRef.current = nextCmd;
-      setCurrentCmd(nextCmd);
 
       if (nextCmd === 'S') {
         if (heartbeatRef.current) {
@@ -214,21 +201,23 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
     [evaluateMovement]
   );
 
-  // Diagonal bosish
-  const setDiagonal = useCallback(
-    (fwdOrBack: 'fwd' | 'back', leftOrRight: 'left' | 'right', active: boolean) => {
-      inputState.current[fwdOrBack] = active;
-      inputState.current[leftOrRight] = active;
-      evaluateMovement();
-    },
-    [evaluateMovement]
-  );
-
   // Favqulodda to'xtatish
   const stopAll = useCallback(() => {
     inputState.current = { fwd: false, back: false, left: false, right: false };
     evaluateMovement();
   }, [evaluateMovement]);
+
+  const handleCockpitDrive = useCallback(
+    (x: number, y: number, cmd: MecanumCommand) => {
+      currentCmdRef.current = cmd;
+      if (connType === 'mqtt') {
+        sendRaw(x === 0 && y === 0 ? 'S' : `J:${x},${y}`);
+      } else {
+        fetch(`http://${espIp}/move?x=${x}&y=${y}`, { mode: 'no-cors' }).catch(() => {});
+      }
+    },
+    [connType, espIp, sendRaw]
+  );
 
   const handleSpeedChange = (val: number) => {
     setSpeed(val);
@@ -278,20 +267,6 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
     localStorage.setItem('qalqon_mqtt_topic', mqttTopic);
     localStorage.setItem('qalqon_esp_ip', espIp);
     setSettingsOpen(false);
-  };
-
-  const getMotionStatusLabel = () => {
-    switch (currentCmd) {
-      case 'F': return 'To\'g\'ri Oldinga (⬆️)';
-      case 'B': return 'Orqaga (⬇️)';
-      case 'L': return 'Chapga burilish (Chap 50%, O\'ng 100%)';
-      case 'R': return 'O\'ngga burilish (Chap 100%, O\'ng 50%)';
-      case 'G': return 'Oldinga-Chapga Silliq (↖️)';
-      case 'I': return 'Oldinga-O\'ngga Silliq (↗️)';
-      case 'H': return 'Orqaga-Chapga (↙️)';
-      case 'J': return 'Orqaga-O\'ngga (↘️)';
-      default: return 'To\'xtab turibdi (STOP)';
-    }
   };
 
   return (
@@ -438,192 +413,15 @@ export const ESP32RemoteView: React.FC<ESP32RemoteViewProps> = ({ onExit }) => {
         </div>
       )}
 
-      {/* Asosiy 3 Ustunli Boshqaruv Qismi */}
-      <div className="flex-1 grid grid-cols-[1.2fr_1fr_1.2fr] gap-4 p-4 max-w-4xl mx-auto w-full h-[calc(100dvh-52px)]">
-        {/* Chap Ustun: Oldinga va Orqaga */}
-        <div className="flex flex-col gap-3">
-          {/* Oldinga */}
-          <button
-            onTouchStart={(e) => { e.preventDefault(); setInput('fwd', true); }}
-            onTouchEnd={(e) => { e.preventDefault(); setInput('fwd', false); }}
-            onTouchCancel={(e) => { e.preventDefault(); setInput('fwd', false); }}
-            onMouseDown={() => setInput('fwd', true)}
-            onMouseUp={() => setInput('fwd', false)}
-            onMouseLeave={() => setInput('fwd', false)}
-            className={`flex-1 rounded-2xl flex flex-col items-center justify-center border-2 transition-all cursor-pointer ${
-              activeKeys.fwd
-                ? 'bg-teal-600 border-teal-400 shadow-[0_0_25px_rgba(20,184,166,0.6)] scale-98'
-                : 'bg-slate-800/90 border-slate-700 hover:border-slate-600 shadow-lg'
-            }`}
-          >
-            <ArrowUp className="w-14 h-14 text-slate-100" />
-            <span className="text-[11px] font-mono text-slate-300 font-bold mt-1">OLDINGA (W)</span>
-          </button>
-
-          {/* Diagonallar: Oldinga-Chapga va Oldinga-O'ngga tezkor tugmalari */}
-          <div className="grid grid-cols-2 gap-2 h-14">
-            <button
-              onTouchStart={(e) => { e.preventDefault(); setDiagonal('fwd', 'left', true); }}
-              onTouchEnd={(e) => { e.preventDefault(); setDiagonal('fwd', 'left', false); }}
-              onMouseDown={() => setDiagonal('fwd', 'left', true)}
-              onMouseUp={() => setDiagonal('fwd', 'left', false)}
-              onMouseLeave={() => setDiagonal('fwd', 'left', false)}
-              className={`rounded-xl flex items-center justify-center border text-xs font-mono font-bold transition-all ${
-                activeKeys.fwd && activeKeys.left
-                  ? 'bg-teal-600 border-teal-400 text-white'
-                  : 'bg-slate-800/80 border-slate-700 text-teal-300 hover:bg-slate-700'
-              }`}
-            >
-              ↖️ Egri Chap
-            </button>
-            <button
-              onTouchStart={(e) => { e.preventDefault(); setDiagonal('fwd', 'right', true); }}
-              onTouchEnd={(e) => { e.preventDefault(); setDiagonal('fwd', 'right', false); }}
-              onMouseDown={() => setDiagonal('fwd', 'right', true)}
-              onMouseUp={() => setDiagonal('fwd', 'right', false)}
-              onMouseLeave={() => setDiagonal('fwd', 'right', false)}
-              className={`rounded-xl flex items-center justify-center border text-xs font-mono font-bold transition-all ${
-                activeKeys.fwd && activeKeys.right
-                  ? 'bg-teal-600 border-teal-400 text-white'
-                  : 'bg-slate-800/80 border-slate-700 text-teal-300 hover:bg-slate-700'
-              }`}
-            >
-              Egri O'ng ↗️
-            </button>
-          </div>
-
-          {/* Orqaga */}
-          <button
-            onTouchStart={(e) => { e.preventDefault(); setInput('back', true); }}
-            onTouchEnd={(e) => { e.preventDefault(); setInput('back', false); }}
-            onTouchCancel={(e) => { e.preventDefault(); setInput('back', false); }}
-            onMouseDown={() => setInput('back', true)}
-            onMouseUp={() => setInput('back', false)}
-            onMouseLeave={() => setInput('back', false)}
-            className={`flex-1 rounded-2xl flex flex-col items-center justify-center border-2 transition-all cursor-pointer ${
-              activeKeys.back
-                ? 'bg-teal-600 border-teal-400 shadow-[0_0_25px_rgba(20,184,166,0.6)] scale-98'
-                : 'bg-slate-800/90 border-slate-700 hover:border-slate-600 shadow-lg'
-            }`}
-          >
-            <ArrowDown className="w-14 h-14 text-slate-100" />
-            <span className="text-[11px] font-mono text-slate-300 font-bold mt-1">ORQAGA (S)</span>
-          </button>
-        </div>
-
-        {/* O'rta Ustun: Tezlik, STOP va Holat */}
-        <div className="flex flex-col justify-between items-center py-2">
-          {/* Tezlik Qutisi */}
-          <div className="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-3 text-center shadow-md">
-            <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-              Tezlik Quvvati
-            </span>
-            <div className="text-xl font-bold font-mono text-teal-400 my-0.5">{speed}%</div>
-            <input
-              type="range"
-              min={25}
-              max={100}
-              value={speed}
-              onChange={(e) => handleSpeedChange(Number(e.target.value))}
-              className="w-full accent-teal-400 cursor-pointer h-1.5 bg-slate-900 rounded-lg"
-            />
-          </div>
-
-          {/* Holat Ko'rsatkichi */}
-          <div className="w-full bg-slate-900/80 border border-teal-500/40 rounded-xl p-2.5 text-center shadow-inner">
-            <div className="text-[10px] font-mono text-slate-400 flex items-center justify-center space-x-1">
-              <Compass className="w-3.5 h-3.5 text-teal-400" />
-              <span>JORIY HARAKAT:</span>
-            </div>
-            <div className="text-xs font-mono font-bold text-teal-300 mt-0.5">
-              {getMotionStatusLabel()}
-            </div>
-          </div>
-
-          {/* Markaziy STOP Tugmasi */}
-          <button
-            onClick={() => {
-              tacticalAudio.playClick();
-              stopAll();
-            }}
-            title="Favqulodda To'xtatish"
-            className="w-24 h-24 rounded-full bg-gradient-to-br from-slate-800 to-slate-950 border-4 border-rose-500 shadow-[0_0_25px_rgba(244,63,94,0.4)] flex flex-col items-center justify-center active:scale-90 active:bg-rose-600 transition-all cursor-pointer"
-          >
-            <OctagonAlert className="w-10 h-10 text-rose-500 active:text-white" />
-            <span className="text-[10px] font-black text-rose-500 active:text-white mt-1">STOP</span>
-          </button>
-        </div>
-
-        {/* O'ng Ustun: Chapga va O'ngga Burilish */}
-        <div className="flex flex-col gap-3">
-          {/* Chapga burilish (Chap 50%, O'ng 100%) */}
-          <button
-            onTouchStart={(e) => { e.preventDefault(); setInput('left', true); }}
-            onTouchEnd={(e) => { e.preventDefault(); setInput('left', false); }}
-            onTouchCancel={(e) => { e.preventDefault(); setInput('left', false); }}
-            onMouseDown={() => setInput('left', true)}
-            onMouseUp={() => setInput('left', false)}
-            onMouseLeave={() => setInput('left', false)}
-            className={`flex-1 rounded-2xl flex flex-col items-center justify-center border-2 transition-all cursor-pointer ${
-              activeKeys.left
-                ? 'bg-teal-600 border-teal-400 shadow-[0_0_25px_rgba(20,184,166,0.6)] scale-98'
-                : 'bg-slate-800/90 border-slate-700 hover:border-slate-600 shadow-lg'
-            }`}
-          >
-            <ArrowLeft className="w-14 h-14 text-slate-100" />
-            <span className="text-[11px] font-mono text-slate-300 font-bold mt-1">CHAPGA (A)</span>
-          </button>
-
-          {/* Diagonallar: Orqaga-Chapga va Orqaga-O'ngga */}
-          <div className="grid grid-cols-2 gap-2 h-14">
-            <button
-              onTouchStart={(e) => { e.preventDefault(); setDiagonal('back', 'left', true); }}
-              onTouchEnd={(e) => { e.preventDefault(); setDiagonal('back', 'left', false); }}
-              onMouseDown={() => setDiagonal('back', 'left', true)}
-              onMouseUp={() => setDiagonal('back', 'left', false)}
-              onMouseLeave={() => setDiagonal('back', 'left', false)}
-              className={`rounded-xl flex items-center justify-center border text-xs font-mono font-bold transition-all ${
-                activeKeys.back && activeKeys.left
-                  ? 'bg-teal-600 border-teal-400 text-white'
-                  : 'bg-slate-800/80 border-slate-700 text-teal-300 hover:bg-slate-700'
-              }`}
-            >
-              ↙️ Orqa-Chap
-            </button>
-            <button
-              onTouchStart={(e) => { e.preventDefault(); setDiagonal('back', 'right', true); }}
-              onTouchEnd={(e) => { e.preventDefault(); setDiagonal('back', 'right', false); }}
-              onMouseDown={() => setDiagonal('back', 'right', true)}
-              onMouseUp={() => setDiagonal('back', 'right', false)}
-              onMouseLeave={() => setDiagonal('back', 'right', false)}
-              className={`rounded-xl flex items-center justify-center border text-xs font-mono font-bold transition-all ${
-                activeKeys.back && activeKeys.right
-                  ? 'bg-teal-600 border-teal-400 text-white'
-                  : 'bg-slate-800/80 border-slate-700 text-teal-300 hover:bg-slate-700'
-              }`}
-            >
-              Orqa-O'ng ↘️
-            </button>
-          </div>
-
-          {/* O'ngga burilish (Chap 100%, O'ng 50%) */}
-          <button
-            onTouchStart={(e) => { e.preventDefault(); setInput('right', true); }}
-            onTouchEnd={(e) => { e.preventDefault(); setInput('right', false); }}
-            onTouchCancel={(e) => { e.preventDefault(); setInput('right', false); }}
-            onMouseDown={() => setInput('right', true)}
-            onMouseUp={() => setInput('right', false)}
-            onMouseLeave={() => setInput('right', false)}
-            className={`flex-1 rounded-2xl flex flex-col items-center justify-center border-2 transition-all cursor-pointer ${
-              activeKeys.right
-                ? 'bg-teal-600 border-teal-400 shadow-[0_0_25px_rgba(20,184,166,0.6)] scale-98'
-                : 'bg-slate-800/90 border-slate-700 hover:border-slate-600 shadow-lg'
-            }`}
-          >
-            <ArrowRight className="w-14 h-14 text-slate-100" />
-            <span className="text-[11px] font-mono text-slate-300 font-bold mt-1">O'NGGA (D)</span>
-          </button>
-        </div>
+      {/* Asosiy Mashina Kokpiti: Rul + PRND + GAZ/TORMOZ */}
+      <div className="flex-1 flex flex-col max-w-5xl mx-auto w-full h-[calc(100dvh-52px)]">
+        <CarCockpitControl
+          layout="fullscreen"
+          speedPercent={speed}
+          onSpeedPercentChange={handleSpeedChange}
+          onDriveVector={handleCockpitDrive}
+          onStop={stopAll}
+        />
       </div>
     </div>
   );

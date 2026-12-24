@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRobot } from '../context/RobotContext';
-import type { MecanumCommand } from '../types/robot';
 import { FloatingPanel } from './FloatingPanel';
 import { PtzLensView } from './PtzLensView';
 import { PanoramaLensView } from './PanoramaLensView';
+import { CarCockpitControl } from './CarCockpitControl';
 import { ptzCameraService, resolveWebcamBase, LENS, CAMERA_ROTATED_180, type PtzLens } from '../services/ptzCameraService';
 import { camLinkSettings } from '../services/camLinkSettings';
 import {
@@ -32,8 +32,7 @@ import {
   Minimize2,
   ZoomIn,
   ZoomOut,
-  Radio,
-  Square
+  Radio
 } from 'lucide-react';
 
 type PanelId = 'sensors' | 'log';
@@ -412,77 +411,8 @@ export const HUDView: React.FC = () => {
   ];
 
   // =========================================================================
-  // VIRTUAL JOYSTIKLAR (O'ngda robot harakati, chapda PTZ kamera)
+  // PTZ Kamera Joystigi (chapda, faqat PTZ kamera kattalashtirilganda chiqadi)
   // =========================================================================
-  const [driveKnob, setDriveKnob] = useState({ x: 0, y: 0 });
-  const [isDriving, setIsDriving] = useState(false);
-  const driveBaseRef = useRef<HTMLDivElement | null>(null);
-
-  const updateDrive = (e: React.PointerEvent<HTMLDivElement>) => {
-    const base = driveBaseRef.current;
-    if (!base) return;
-    const rect = base.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = e.clientX - cx;
-    const dy = e.clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    const maxR = 48;
-    const clampedDist = Math.min(dist, maxR);
-    const angle = Math.atan2(dy, dx);
-    const clampedX = Math.cos(angle) * clampedDist;
-    const clampedY = Math.sin(angle) * clampedDist;
-    setDriveKnob({ x: clampedX, y: clampedY });
-
-    const normX = Math.round((clampedX / maxR) * 100);
-    const normY = Math.round((-clampedY / maxR) * 100);
-    sendJoystickCoordinates(normX, normY);
-
-    if (clampedDist < 12) {
-      sendMecanumCommand('S');
-      return;
-    }
-
-    const deg = (angle * 180) / Math.PI;
-    if (deg >= -112.5 && deg < -67.5) sendMecanumCommand('F');
-    else if (deg >= -67.5 && deg < -22.5) sendMecanumCommand('I');
-    else if (deg >= -22.5 && deg < 22.5) sendMecanumCommand('R');
-    else if (deg >= 22.5 && deg < 67.5) sendMecanumCommand('J');
-    else if (deg >= 67.5 && deg < 112.5) sendMecanumCommand('B');
-    else if (deg >= 112.5 && deg < 157.5) sendMecanumCommand('H');
-    else if (deg >= 157.5 || deg < -157.5) sendMecanumCommand('L');
-    else if (deg >= -157.5 && deg < -112.5) sendMecanumCommand('G');
-  };
-
-  const handleDriveDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setIsDriving(true);
-    updateDrive(e);
-  };
-  const handleDriveMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDriving) updateDrive(e);
-  };
-  const handleDriveUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    setIsDriving(false);
-    setDriveKnob({ x: 0, y: 0 });
-    sendJoystickCoordinates(0, 0);
-    sendMecanumCommand('S');
-  };
-
-  const sendManualMecanum = (cmd: MecanumCommand) => {
-    sendMecanumCommand(cmd);
-  };
-
-  const releaseManualMecanum = () => {
-    sendMecanumCommand('S');
-  };
-
-  // 2. PTZ Kamera Joystigi (faqat PTZ kamera kattalashtirilganda chiqadi)
   const [ptzKnob, setPtzKnob] = useState({ x: 0, y: 0 });
   const [isPtzDragging, setIsPtzDragging] = useState(false);
   const ptzBaseRef = useRef<HTMLDivElement | null>(null);
@@ -1088,191 +1018,18 @@ export const HUDView: React.FC = () => {
                 {esp32Status}
               </span>
             </div>
-
-            {/* Tezlik darajalari: 1 (50%), 2 (75%), 3 (100%) */}
-            <div className="grid grid-cols-3 gap-1 mt-0.5">
-              {[
-                { lvl: 1 as const, label: '1 (50%)' },
-                { lvl: 2 as const, label: '2 (75%)' },
-                { lvl: 3 as const, label: '3 (100%)' }
-              ].map(({ lvl, label }) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setSpeedLevel(lvl)}
-                  className={`py-1 rounded text-[10px] font-bold font-mono transition-colors border ${
-                    speedLevel === lvl
-                      ? 'bg-police-cyan/20 border-police-cyan text-police-cyan shadow-[0_0_8px_rgba(0,229,255,0.3)]'
-                      : 'bg-tactical-850 border-tactical-700 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
 
-          {/* VIRTUAL HARAKAT JOYSTIGI */}
-          <div className="relative my-1 flex flex-col items-center">
-            <div
-              ref={driveBaseRef}
-              onPointerDown={handleDriveDown}
-              onPointerMove={handleDriveMove}
-              onPointerUp={handleDriveUp}
-              onPointerCancel={handleDriveUp}
-              className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-tactical-950 border-2 border-police-cyan/50 shadow-[0_0_20px_rgba(0,229,255,0.2)] flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none"
-            >
-              {/* Yo'nalish belgilari */}
-              <div className="absolute top-1 text-[9px] font-bold text-slate-400 flex flex-col items-center">
-                <ArrowUp className="w-3 h-3 text-police-cyan" />
-                <span className="text-[7px] font-mono">F</span>
-              </div>
-              <div className="absolute bottom-1 text-[9px] font-bold text-slate-400 flex flex-col items-center">
-                <span className="text-[7px] font-mono">B</span>
-                <ArrowDown className="w-3 h-3 text-slate-400" />
-              </div>
-              <div className="absolute left-1 text-[9px] font-bold text-slate-400 flex items-center gap-0.5">
-                <ArrowLeft className="w-3 h-3 text-slate-400" />
-                <span className="text-[7px] font-mono">L</span>
-              </div>
-              <div className="absolute right-1 text-[9px] font-bold text-slate-400 flex items-center gap-0.5">
-                <span className="text-[7px] font-mono">R</span>
-                <ArrowRight className="w-3 h-3 text-slate-400" />
-              </div>
-
-              {/* Diagonal ko'rsatkichlar */}
-              <span className="absolute top-2 left-2 text-[8px] text-slate-500 font-mono font-bold">G</span>
-              <span className="absolute top-2 right-2 text-[8px] text-slate-500 font-mono font-bold">I</span>
-              <span className="absolute bottom-2 left-2 text-[8px] text-slate-500 font-mono font-bold">H</span>
-              <span className="absolute bottom-2 right-2 text-[8px] text-slate-500 font-mono font-bold">J</span>
-
-              {/* Ichki markaz halqalari */}
-              <div className="w-20 h-20 rounded-full border border-police-cyan/20 absolute" />
-              <div className="w-8 h-8 rounded-full border border-dashed border-police-cyan/35 absolute" />
-
-              {/* Joystik tutqichi (Knob) */}
-              <div
-                className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-police-blue to-police-blue/80 border-2 border-police-cyan shadow-lg shadow-police-cyan/50 flex items-center justify-center pointer-events-none transition-transform duration-75"
-                style={{
-                  transform: `translate3d(${driveKnob.x}px, ${driveKnob.y}px, 0)`
-                }}
-              >
-                <div className="w-3 h-3 rounded-full bg-police-cyan shadow-[0_0_8px_#00e5ff]" />
-              </div>
-            </div>
-
-            <p className="text-[9px] text-slate-400 mt-0.5 text-center font-mono">
-              Joystik yoki: <span className="text-police-cyan">W A S D Q E</span>
-            </p>
-          </div>
-
-          {/* SENSORLI TUGMALAR (Tezkor bosish: Oldinga, Orqaga, Egri burilishlar va Katta STOP) */}
-          <div className="w-full flex flex-col gap-1 my-1">
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('G'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="Oldinga-chapga egri burilish (G)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-police-cyan text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none"
-              >
-                <span>↖️ G</span>
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('F'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="To'g'ri oldinga (W / F)"
-                className="py-1.5 px-1 rounded-lg border border-police-cyan/40 bg-tactical-850 hover:bg-police-blue/40 active:bg-police-cyan/30 text-white text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none shadow-[0_0_10px_rgba(0,229,255,0.15)]"
-              >
-                <ArrowUp className="w-4 h-4 text-police-cyan" />
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('I'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="Oldinga-o'ngga egri burilish (I)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-police-cyan text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none"
-              >
-                <span>I ↗️</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('L'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="Chapga burilish (Chap 50%, O'ng 100%) (A / L)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-white text-xs font-bold font-mono flex items-center justify-center select-none touch-none"
-              >
-                <ArrowLeft className="w-4 h-4 text-police-cyan" />
-              </button>
-              <button
-                type="button"
-                onClick={() => sendManualMecanum('S')}
-                title="Favqulodda to'xtash (STOP)"
-                className="py-1.5 px-1 rounded-lg border border-police-red bg-police-red/20 hover:bg-police-red/35 active:bg-police-red text-police-red hover:text-white font-extrabold text-xs flex items-center justify-center gap-1 select-none shadow-[0_0_12px_rgba(255,23,68,0.3)] transition-all"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" /> STOP
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('R'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="O'ngga burilish (Chap 100%, O'ng 50%) (D / R)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-white text-xs font-bold font-mono flex items-center justify-center select-none touch-none"
-              >
-                <ArrowRight className="w-4 h-4 text-police-cyan" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('H'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="Orqaga-chapga burilish (H)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-slate-300 text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none"
-              >
-                <span>↙️ H</span>
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('B'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="To'g'ri orqaga (S / B)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-white text-xs font-bold font-mono flex items-center justify-center select-none touch-none"
-              >
-                <ArrowDown className="w-4 h-4 text-police-cyan" />
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => { e.preventDefault(); sendManualMecanum('J'); }}
-                onPointerUp={(e) => { e.preventDefault(); releaseManualMecanum(); }}
-                onPointerLeave={releaseManualMecanum}
-                onPointerCancel={releaseManualMecanum}
-                title="Orqaga-o'ngga burilish (J)"
-                className="py-1.5 px-1 rounded-lg border border-tactical-700 bg-tactical-850 hover:bg-tactical-800 active:bg-police-cyan/30 text-slate-300 text-xs font-bold font-mono flex flex-col items-center justify-center select-none touch-none"
-              >
-                <span>J ↘️</span>
-              </button>
-            </div>
-          </div>
+          <CarCockpitControl
+            layout="sidebar"
+            speedLevel={speedLevel}
+            onSpeedLevelChange={setSpeedLevel}
+            onDriveVector={(x, y) => sendJoystickCoordinates(x, y)}
+            onStop={() => {
+              sendJoystickCoordinates(0, 0);
+              sendMecanumCommand('S');
+            }}
+          />
         </div>
 
         {/* ===== Suzuvchi panellar (video ustida, sudrab surish mumkin) ===== */}
