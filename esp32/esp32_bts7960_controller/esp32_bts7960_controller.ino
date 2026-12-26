@@ -97,7 +97,7 @@ const int orqaOrqaga_LPWM  = 33;
 // ==============================================================================
 int tezlik = 255;                          // Tanlangan maksimal PWM (0 - 255)
 int burilishNisbati = 50;                  // Burilishda ichki g'ildirak (%)
-int burilishTezlikFoiz = 50;               // Burilishda ikkala old motor tezligi (50% = 2 marta sekin)
+int burilishTezlikFoiz = 75;               // Burilishda ikkala old motor tezligi (75%: 50% dan +25% oshirildi)
 unsigned long oxirgiBuyruqVaqti = 0;
 const unsigned long TIMEOUT_MS = 800;      // 800 ms signal kelmasa avtotormoz
 bool harakatda = false;
