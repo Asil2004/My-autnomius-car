@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, OctagonAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { MecanumCommand } from '../types/robot';
-import { tacticalAudio } from '../services/audioService';
-
-export type GearMode = 'P' | 'R' | 'N' | 'D';
 
 export interface CarCockpitControlProps {
   layout: 'sidebar' | 'fullscreen';
@@ -36,57 +33,21 @@ const blockContextMenu = (e: React.SyntheticEvent) => {
   e.preventDefault();
 };
 
-const GEARS: { id: GearMode; title: string; activeCls: string; dotCls: string }[] = [
-  {
-    id: 'P',
-    title: 'Park (Blok)',
-    activeCls: 'bg-rose-600/30 border-rose-400 text-rose-200 shadow-[0_0_12px_rgba(244,63,94,0.45)]',
-    dotCls: 'bg-rose-400'
-  },
-  {
-    id: 'R',
-    title: 'Orqaga (Reverse)',
-    activeCls: 'bg-amber-500/30 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.45)]',
-    dotCls: 'bg-amber-400'
-  },
-  {
-    id: 'N',
-    title: 'Neytral (Neutral)',
-    activeCls: 'bg-slate-600/40 border-slate-300 text-white shadow-[0_0_10px_rgba(148,163,184,0.35)]',
-    dotCls: 'bg-slate-300'
-  },
-  {
-    id: 'D',
-    title: 'Oldinga (Drive)',
-    activeCls: 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-    dotCls: 'bg-emerald-400'
-  }
-];
-
 function computeDrive(
-  gear: GearMode,
   steer: number,
-  gas: boolean,
-  brake: boolean
+  fwd: boolean,
+  back: boolean
 ): { x: number; y: number; cmd: MecanumCommand } {
-  if (brake || gear === 'P' || gear === 'N') {
+  if (fwd && back) {
     return { x: 0, y: 0, cmd: 'S' };
   }
   const s = Math.abs(steer) < STEER_DEADZONE ? 0 : Math.round(Math.max(-100, Math.min(100, steer)));
 
-  if (gear === 'D') {
-    if (gas) {
-      const cmd: MecanumCommand = s <= -25 ? 'G' : s >= 25 ? 'I' : 'F';
-      return { x: s, y: 100, cmd };
-    }
-    if (s !== 0) {
-      return { x: s, y: 0, cmd: s < 0 ? 'L' : 'R' };
-    }
-    return { x: 0, y: 0, cmd: 'S' };
+  if (fwd) {
+    const cmd: MecanumCommand = s <= -25 ? 'G' : s >= 25 ? 'I' : 'F';
+    return { x: s, y: 100, cmd };
   }
-
-  // gear === 'R'
-  if (gas) {
+  if (back) {
     const cmd: MecanumCommand = s <= -25 ? 'H' : s >= 25 ? 'J' : 'B';
     return { x: s, y: -100, cmd };
   }
@@ -96,10 +57,7 @@ function computeDrive(
   return { x: 0, y: 0, cmd: 'S' };
 }
 
-function getMotionText(gear: GearMode, cmd: MecanumCommand, brake: boolean): string {
-  if (brake) return 'TORMOZ (STOP)';
-  if (gear === 'P') return 'PARK (QULFLANGAN)';
-  if (gear === 'N') return 'NEYTRAL';
+function getMotionText(cmd: MecanumCommand): string {
   switch (cmd) {
     case 'F':
       return 'OLDINGA';
@@ -118,7 +76,7 @@ function getMotionText(gear: GearMode, cmd: MecanumCommand, brake: boolean): str
     case 'R':
       return "O'NGGA BURILISH";
     default:
-      return gear === 'D' ? 'DRIVE — TAYYOR' : 'REVERSE — TAYYOR';
+      return "TO'XTAB TURIBDI";
   }
 }
 
@@ -138,20 +96,16 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
   onDriveVector,
   onStop
 }) => {
-  const [gear, setGear] = useState<GearMode>('P');
   const [steer, setSteer] = useState<number>(0); // -100..+100
-  const [gas, setGas] = useState<boolean>(false);
-  const [brake, setBrake] = useState<boolean>(false);
+  const [fwd, setFwd] = useState<boolean>(false);
+  const [back, setBack] = useState<boolean>(false);
   const [draggingWheel, setDraggingWheel] = useState<boolean>(false);
-  const [hint, setHint] = useState<string>('');
   const [activeCmd, setActiveCmd] = useState<MecanumCommand>('S');
 
-  const gearRef = useRef<GearMode>('P');
   const steerRef = useRef<number>(0);
-  const gasRef = useRef<boolean>(false);
-  const brakeRef = useRef<boolean>(false);
+  const fwdRef = useRef<boolean>(false);
+  const backRef = useRef<boolean>(false);
   const heartbeatRef = useRef<number | null>(null);
-  const hintTimerRef = useRef<number | null>(null);
   const lastDriveRef = useRef<{ x: number; y: number; cmd: MecanumCommand }>({ x: 0, y: 0, cmd: 'S' });
 
   const onDriveRef = useRef(onDriveVector);
@@ -167,12 +121,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
   const wheelStartClientXRef = useRef<number>(0);
   const wheelStartDegRef = useRef<number>(0);
 
-  const showHint = useCallback((msg: string) => {
-    setHint(msg);
-    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
-    hintTimerRef.current = window.setTimeout(() => setHint(''), 2200);
-  }, []);
-
   const clearHeartbeat = useCallback(() => {
     if (heartbeatRef.current !== null) {
       window.clearInterval(heartbeatRef.current);
@@ -182,7 +130,7 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
   const syncDrive = useCallback(
     (forceStopIfIdle = false) => {
-      const next = computeDrive(gearRef.current, steerRef.current, gasRef.current, brakeRef.current);
+      const next = computeDrive(steerRef.current, fwdRef.current, backRef.current);
       const prev = lastDriveRef.current;
       const changed = next.x !== prev.x || next.y !== prev.y || next.cmd !== prev.cmd;
       lastDriveRef.current = next;
@@ -214,27 +162,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
     [clearHeartbeat]
   );
 
-  const applyGear = useCallback(
-    (nextGear: GearMode) => {
-      if (gearRef.current === nextGear) return;
-      tacticalAudio.playClick();
-      gearRef.current = nextGear;
-      setGear(nextGear);
-      if (nextGear === 'P' || nextGear === 'N') {
-        gasRef.current = false;
-        setGas(false);
-        steerRef.current = 0;
-        wheelAngleDegRef.current = 0;
-        setSteer(0);
-        syncDrive(true);
-      } else {
-        setHint('');
-        syncDrive(false);
-      }
-    },
-    [syncDrive]
-  );
-
   const setSteerValue = useCallback(
     (pct: number) => {
       const clamped = Math.round(Math.max(-100, Math.min(100, pct)));
@@ -250,10 +177,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
   const onWheelDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (wheelPointerIdRef.current !== null) return;
-    if (gearRef.current === 'P' || gearRef.current === 'N') {
-      showHint('Burish uchun D yoki R ni tanlang');
-      return;
-    }
     const el = wheelRef.current;
     if (!el) return;
     try {
@@ -318,10 +241,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
   // Tezkor chap/o'ng tugmalari
   const nudgeDown = (e: React.PointerEvent<HTMLButtonElement>, dir: -100 | 100) => {
     e.preventDefault();
-    if (gearRef.current === 'P' || gearRef.current === 'N') {
-      showHint('Burish uchun D yoki R ni tanlang');
-      return;
-    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -341,60 +260,54 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
     setSteerValue(0);
   };
 
-  // GAZ pedali
-  const onGasDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  // OLDINGA pedali
+  const onFwdDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (gearRef.current === 'P' || gearRef.current === 'N') {
-      showHint('Yurish uchun D yoki R ni tanlang');
-      return;
-    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
-    gasRef.current = true;
-    setGas(true);
+    fwdRef.current = true;
+    setFwd(true);
     syncDrive(false);
   };
 
-  const onGasUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const onFwdUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
-    if (!gasRef.current) return;
-    gasRef.current = false;
-    setGas(false);
-    syncDrive(false);
-  };
-
-  // TORMOZ pedali
-  const onBrakeDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    brakeRef.current = true;
-    setBrake(true);
-    gasRef.current = false;
-    setGas(false);
+    if (!fwdRef.current) return;
+    fwdRef.current = false;
+    setFwd(false);
     syncDrive(true);
   };
 
-  const onBrakeUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+  // ORQAGA pedali
+  const onBackDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    backRef.current = true;
+    setBack(true);
+    syncDrive(false);
+  };
+
+  const onBackUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
-    if (!brakeRef.current) return;
-    brakeRef.current = false;
-    setBrake(false);
-    syncDrive(false);
+    if (!backRef.current) return;
+    backRef.current = false;
+    setBack(false);
+    syncDrive(true);
   };
 
   // Oyna fokusdan chiqqanda yoki komponent yopilganda xavfsiz to'xtash
@@ -404,11 +317,11 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       setDraggingWheel(false);
       steerRef.current = 0;
       wheelAngleDegRef.current = 0;
-      gasRef.current = false;
-      brakeRef.current = false;
+      fwdRef.current = false;
+      backRef.current = false;
       setSteer(0);
-      setGas(false);
-      setBrake(false);
+      setFwd(false);
+      setBack(false);
       clearHeartbeat();
       if (lastDriveRef.current.cmd !== 'S') {
         lastDriveRef.current = { x: 0, y: 0, cmd: 'S' };
@@ -420,7 +333,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
     return () => {
       window.removeEventListener('blur', handleBlur);
       clearHeartbeat();
-      if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
       if (lastDriveRef.current.cmd !== 'S') {
         onStopRef.current();
       }
@@ -428,7 +340,6 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
   }, [clearHeartbeat]);
 
   const degDisplay = Math.round((steer / 100) * MAX_ANGLE);
-  const locked = gear === 'P' || gear === 'N';
   const steerLabel =
     Math.abs(steer) < STEER_DEADZONE
       ? `TO'G'RI 0°`
@@ -436,15 +347,16 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       ? `CHAP ${Math.abs(steer)}% (${degDisplay}°)`
       : `O'NG ${steer}% (+${degDisplay}°)`;
 
-  const wheelSizeCls = layout === 'fullscreen' ? 'w-52 h-52 sm:w-60 sm:h-60' : 'w-36 h-36 sm:w-40 sm:h-40';
+  const hubGlyph = fwd && !back ? '▲' : back && !fwd ? '▼' : `${degDisplay}°`;
+  const wheelSizeCls = layout === 'fullscreen' ? 'w-56 h-56 sm:w-64 sm:h-64' : 'w-40 h-40 sm:w-44 sm:h-44';
 
   const steeringWheelEl = (
-    <div className="flex flex-col items-center gap-1.5 w-full">
+    <div className="flex flex-col items-center gap-2 w-full">
       <div className="text-[10px] font-mono font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-tactical-950/90 border border-tactical-700 text-police-cyan">
         {steerLabel}
       </div>
 
-      <div className="flex items-center justify-center gap-2 w-full">
+      <div className="flex items-center justify-center gap-2.5 w-full">
         <button
           type="button"
           draggable={false}
@@ -456,14 +368,14 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
           style={noCalloutStyle}
           aria-label="To'liq chapga"
           className={`shrink-0 rounded-xl border font-bold flex items-center justify-center select-none touch-none transition-colors ${
-            layout === 'fullscreen' ? 'w-11 h-20' : 'w-8 h-14'
+            layout === 'fullscreen' ? 'w-12 h-24' : 'w-8 h-16'
           } ${
             steer <= -80
               ? 'bg-police-cyan/30 border-police-cyan text-white shadow-[0_0_12px_rgba(0,229,255,0.4)]'
               : 'bg-tactical-850 border-tactical-700 text-slate-300 hover:text-white hover:border-police-cyan/60'
           }`}
         >
-          <ChevronLeft className={layout === 'fullscreen' ? 'w-6 h-6' : 'w-5 h-5'} />
+          <ChevronLeft className={layout === 'fullscreen' ? 'w-7 h-7' : 'w-5 h-5'} />
         </button>
 
         <div
@@ -476,10 +388,8 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
           onPointerUp={onWheelUp}
           onPointerCancel={onWheelUp}
           style={noCalloutStyle}
-          className={`relative ${wheelSizeCls} rounded-full flex items-center justify-center select-none ${
-            locked ? 'opacity-55 cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
-          }`}
-          aria-label={locked ? 'Yurish uchun D yoki R ni tanlang' : "Rulni chapga yoki o'ngga burang"}
+          className={`relative ${wheelSizeCls} rounded-full flex items-center justify-center select-none cursor-grab active:cursor-grabbing`}
+          aria-label="Rulni chapga yoki o'ngga burang"
         >
           {/* Tashqi yo'nalish shkalasi */}
           <div className="absolute inset-0 rounded-full border border-police-cyan/20 bg-tactical-950/60 shadow-inner pointer-events-none" />
@@ -557,13 +467,13 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
                 x="100"
                 y="110"
                 textAnchor="middle"
-                fill="#94a3b8"
+                fill={fwd && !back ? '#34d399' : back && !fwd ? '#fbbf24' : '#94a3b8'}
                 fontSize="9"
                 fontWeight="700"
                 fontFamily="monospace"
                 className="select-none pointer-events-none"
               >
-                {gear}
+                {hubGlyph}
               </text>
             </svg>
           </div>
@@ -580,14 +490,14 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
           style={noCalloutStyle}
           aria-label="To'liq o'ngga"
           className={`shrink-0 rounded-xl border font-bold flex items-center justify-center select-none touch-none transition-colors ${
-            layout === 'fullscreen' ? 'w-11 h-20' : 'w-8 h-14'
+            layout === 'fullscreen' ? 'w-12 h-24' : 'w-8 h-16'
           } ${
             steer >= 80
               ? 'bg-police-cyan/30 border-police-cyan text-white shadow-[0_0_12px_rgba(0,229,255,0.4)]'
               : 'bg-tactical-850 border-tactical-700 text-slate-300 hover:text-white hover:border-police-cyan/60'
           }`}
         >
-          <ChevronRight className={layout === 'fullscreen' ? 'w-6 h-6' : 'w-5 h-5'} />
+          <ChevronRight className={layout === 'fullscreen' ? 'w-7 h-7' : 'w-5 h-5'} />
         </button>
       </div>
     </div>
@@ -595,94 +505,63 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
 
   const pedalsEl = (
     <div
-      className={`grid grid-cols-2 gap-2.5 w-full items-end ${
-        layout === 'fullscreen' ? 'h-full min-h-[220px] max-w-[340px] mx-auto' : ''
+      className={`grid grid-cols-2 gap-3 w-full items-stretch ${
+        layout === 'fullscreen' ? 'flex-1 min-h-[200px] max-w-[400px] mx-auto' : ''
       }`}
     >
-      {/* TORMOZ (Brake / STOP) */}
+      {/* ORQAGA pedali */}
       <button
         type="button"
         draggable={false}
         onContextMenu={blockContextMenu}
         onDragStart={blockContextMenu}
-        onPointerDown={onBrakeDown}
-        onPointerUp={onBrakeUp}
-        onPointerCancel={onBrakeUp}
+        onPointerDown={onBackDown}
+        onPointerUp={onBackUp}
+        onPointerCancel={onBackUp}
         style={noCalloutStyle}
-        className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-between p-2.5 select-none touch-none transition-all ${
-          layout === 'fullscreen' ? 'h-48 sm:h-56' : 'h-24'
+        aria-label="Orqaga"
+        className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-center gap-1.5 p-3 select-none touch-none transition-all ${
+          layout === 'fullscreen' ? 'min-h-[200px]' : 'h-28'
         } ${
-          brake
-            ? 'bg-rose-600 border-rose-200 text-white scale-95 shadow-[0_0_24px_rgba(244,63,94,0.75)]'
-            : 'bg-gradient-to-b from-slate-800 to-slate-950 border-rose-500/70 text-rose-300 hover:border-rose-400 shadow-lg'
+          back && !fwd
+            ? 'bg-amber-500 border-amber-200 text-slate-950 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.8)]'
+            : 'bg-gradient-to-b from-slate-800 to-slate-950 border-amber-500/75 text-amber-300 hover:border-amber-400 shadow-lg'
         }`}
       >
-        <div className="w-full flex flex-col gap-1.5 opacity-80 pointer-events-none">
-          <div className={`h-1.5 rounded-full ${brake ? 'bg-white/80' : 'bg-rose-500/60'}`} />
-          <div className={`h-1.5 rounded-full ${brake ? 'bg-white/80' : 'bg-rose-500/60'}`} />
-          {layout === 'fullscreen' && (
-            <>
-              <div className={`h-1.5 rounded-full ${brake ? 'bg-white/80' : 'bg-rose-500/60'}`} />
-              <div className={`h-1.5 rounded-full ${brake ? 'bg-white/80' : 'bg-rose-500/60'}`} />
-            </>
-          )}
-        </div>
-        <div className="flex flex-col items-center pointer-events-none">
-          <OctagonAlert className={layout === 'fullscreen' ? 'w-7 h-7 mb-1' : 'w-4 h-4 mb-0.5'} />
-          <span className={layout === 'fullscreen' ? 'text-sm tracking-widest' : 'text-[11px] tracking-wider'}>
-            TORMOZ
-          </span>
-        </div>
+        <ArrowDown className={layout === 'fullscreen' ? 'w-10 h-10 pointer-events-none' : 'w-6 h-6 pointer-events-none'} />
+        <span className={layout === 'fullscreen' ? 'text-base tracking-widest pointer-events-none' : 'text-xs tracking-wider pointer-events-none'}>
+          ORQAGA
+        </span>
       </button>
 
-      {/* GAZ (Accelerator) */}
+      {/* OLDINGA pedali */}
       <button
         type="button"
         draggable={false}
         onContextMenu={blockContextMenu}
         onDragStart={blockContextMenu}
-        onPointerDown={onGasDown}
-        onPointerUp={onGasUp}
-        onPointerCancel={onGasUp}
+        onPointerDown={onFwdDown}
+        onPointerUp={onFwdUp}
+        onPointerCancel={onFwdUp}
         style={noCalloutStyle}
-        className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-between p-2.5 select-none touch-none transition-all ${
-          layout === 'fullscreen' ? 'h-60 sm:h-64' : 'h-28'
+        aria-label="Oldinga"
+        className={`relative rounded-xl border-2 font-mono font-black flex flex-col items-center justify-center gap-1.5 p-3 select-none touch-none transition-all ${
+          layout === 'fullscreen' ? 'min-h-[200px]' : 'h-28'
         } ${
-          locked
-            ? 'bg-slate-900/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
-            : gas
-            ? gear === 'R'
-              ? 'bg-amber-500 border-amber-200 text-slate-950 scale-95 shadow-[0_0_24px_rgba(245,158,11,0.8)]'
-              : 'bg-emerald-500 border-emerald-200 text-slate-950 scale-95 shadow-[0_0_24px_rgba(16,185,129,0.8)]'
-            : gear === 'R'
-            ? 'bg-gradient-to-b from-slate-800 to-slate-950 border-amber-500/70 text-amber-300 hover:border-amber-400 shadow-lg'
-            : 'bg-gradient-to-b from-slate-800 to-slate-950 border-emerald-500/70 text-emerald-300 hover:border-emerald-400 shadow-lg'
+          fwd && !back
+            ? 'bg-emerald-500 border-emerald-200 text-slate-950 scale-95 shadow-[0_0_24px_rgba(16,185,129,0.8)]'
+            : 'bg-gradient-to-b from-slate-800 to-slate-950 border-emerald-500/75 text-emerald-300 hover:border-emerald-400 shadow-lg'
         }`}
       >
-        <div className="w-full flex flex-col gap-1.5 opacity-80 pointer-events-none">
-          <div className={`h-1.5 rounded-full ${gas ? 'bg-slate-950/60' : gear === 'R' ? 'bg-amber-400/60' : 'bg-emerald-400/60'}`} />
-          <div className={`h-1.5 rounded-full ${gas ? 'bg-slate-950/60' : gear === 'R' ? 'bg-amber-400/60' : 'bg-emerald-400/60'}`} />
-          <div className={`h-1.5 rounded-full ${gas ? 'bg-slate-950/60' : gear === 'R' ? 'bg-amber-400/60' : 'bg-emerald-400/60'}`} />
-          {layout === 'fullscreen' && (
-            <>
-              <div className={`h-1.5 rounded-full ${gas ? 'bg-slate-950/60' : gear === 'R' ? 'bg-amber-400/60' : 'bg-emerald-400/60'}`} />
-              <div className={`h-1.5 rounded-full ${gas ? 'bg-slate-950/60' : gear === 'R' ? 'bg-amber-400/60' : 'bg-emerald-400/60'}`} />
-            </>
-          )}
-        </div>
-        <div className="flex flex-col items-center pointer-events-none">
-          <span className={layout === 'fullscreen' ? 'text-base tracking-widest' : 'text-xs tracking-wider'}>
-            GAZ
-          </span>
-          <span className="text-[9px] font-bold opacity-80">
-            {locked ? 'BLOK' : gear === 'R' ? 'ORQAGA' : 'OLDINGA'}
-          </span>
-        </div>
+        <ArrowUp className={layout === 'fullscreen' ? 'w-10 h-10 pointer-events-none' : 'w-6 h-6 pointer-events-none'} />
+        <span className={layout === 'fullscreen' ? 'text-base tracking-widest pointer-events-none' : 'text-xs tracking-wider pointer-events-none'}>
+          OLDINGA
+        </span>
       </button>
     </div>
   );
 
-  const motionLabel = getMotionText(gear, activeCmd, brake);
+  const motionLabel = getMotionText(activeCmd);
 
   if (layout === 'fullscreen') {
     return (
@@ -690,82 +569,52 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
         onContextMenu={blockContextMenu}
         onDragStart={blockContextMenu}
         style={containerNoCalloutStyle}
-        className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 p-4 select-none overflow-hidden"
+        className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 select-none overflow-hidden"
       >
         {/* CHAP USTUN: KATTA RUL */}
-        <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-4 flex flex-col items-center justify-center shadow-inner">
-          <div className="text-[11px] font-mono text-slate-400 uppercase tracking-widest mb-2">
+        <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-5 flex flex-col items-center justify-center shadow-inner">
+          <div className="text-[11px] font-mono text-slate-400 uppercase tracking-widest mb-3">
             Rul Boshqaruvi
           </div>
           {steeringWheelEl}
         </div>
 
-        {/* O'RTA USTUN: VERTIKAL P R N D + TEZLIK + STATUS */}
-        <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-4 flex flex-col justify-between items-center gap-3 shadow-inner">
-          <div className="w-full">
-            <div className="text-[10px] font-mono text-slate-400 uppercase tracking-widest text-center mb-2">
-              Uzatmalar Qutisi (PRND)
-            </div>
-            <div className="flex flex-col gap-2 w-full max-w-[200px] mx-auto bg-slate-950 p-2 rounded-2xl border border-slate-700">
-              {GEARS.map((g) => {
-                const isAct = gear === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    draggable={false}
-                    onContextMenu={blockContextMenu}
-                    onDragStart={blockContextMenu}
-                    onClick={() => applyGear(g.id)}
-                    style={noCalloutStyle}
-                    aria-label={g.title}
-                    className={`py-2.5 px-4 rounded-xl border-2 font-mono font-black flex items-center justify-between select-none touch-none transition-all ${
-                      isAct
-                        ? g.activeCls
-                        : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-200 hover:border-slate-600'
-                    }`}
-                  >
-                    <span className="text-xl leading-none">{g.id}</span>
-                    <span className="text-[10px] tracking-wider flex items-center gap-1.5">
-                      {g.id === 'P' ? 'PARK' : g.id === 'R' ? 'REVERSE' : g.id === 'N' ? 'NEUTRAL' : 'DRIVE'}
-                      <span className={`w-2 h-2 rounded-full ${isAct ? `${g.dotCls} animate-pulse` : 'bg-slate-700'}`} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {typeof speedPercent === 'number' && onSpeedPercentChange && (
-            <div className="w-full bg-slate-950/90 border border-slate-700 rounded-xl p-2.5 text-center">
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
-                <span>TEZLIK QUVVATI</span>
-                <span className="text-police-cyan font-bold">{speedPercent}%</span>
+        {/* O'NG USTUN: TEZLIK + HOLAT + ORQAGA / OLDINGA */}
+        <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-5 flex flex-col items-center justify-between gap-4 shadow-inner">
+          <div className="w-full max-w-[400px] space-y-2.5">
+            {typeof speedPercent === 'number' && onSpeedPercentChange && (
+              <div className="w-full bg-slate-950/90 border border-slate-700 rounded-xl p-2.5 text-center">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
+                  <span>TEZLIK QUVVATI</span>
+                  <span className="text-police-cyan font-bold">{speedPercent}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={25}
+                  max={100}
+                  value={speedPercent}
+                  onChange={(e) => onSpeedPercentChange(Number(e.target.value))}
+                  className="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg"
+                />
               </div>
-              <input
-                type="range"
-                min={25}
-                max={100}
-                value={speedPercent}
-                onChange={(e) => onSpeedPercentChange(Number(e.target.value))}
-                className="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg"
-              />
-            </div>
-          )}
+            )}
 
-          <div className="w-full bg-slate-950/90 border border-police-cyan/40 rounded-xl p-2 text-center font-mono">
-            <div className="text-[10px] text-slate-400">HOLAT</div>
-            <div className={`text-sm font-black tracking-wider ${hint ? 'text-amber-300' : 'text-police-cyan'}`}>
-              {hint || motionLabel}
+            <div className="w-full bg-slate-950/90 border border-police-cyan/40 rounded-xl p-2 text-center font-mono">
+              <div className="text-[10px] text-slate-400">HOLAT</div>
+              <div
+                className={`text-sm font-black tracking-wider ${
+                  fwd && !back
+                    ? 'text-emerald-300'
+                    : back && !fwd
+                    ? 'text-amber-300'
+                    : 'text-police-cyan'
+                }`}
+              >
+                {motionLabel}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* O'NG USTUN: KATTA TORMOZ VA GAZ PEDALLARI */}
-        <div className="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-4 flex flex-col items-center justify-between shadow-inner">
-          <div className="text-[11px] font-mono text-slate-400 uppercase tracking-widest">
-            Pedallar (Multi-Touch)
-          </div>
           {pedalsEl}
         </div>
       </div>
@@ -778,7 +627,7 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
       onContextMenu={blockContextMenu}
       onDragStart={blockContextMenu}
       style={containerNoCalloutStyle}
-      className="w-full flex-1 flex flex-col items-center justify-between gap-2 select-none"
+      className="w-full flex-1 flex flex-col items-center justify-between gap-2.5 select-none"
     >
       {/* Tezlik darajalari: 1 (50%), 2 (75%), 3 (100%) */}
       {speedLevel && onSpeedLevelChange && (
@@ -808,53 +657,25 @@ export const CarCockpitControl: React.FC<CarCockpitControlProps> = ({
         </div>
       )}
 
-      {/* Gorizontal P R N D selektori */}
-      <div className="w-full bg-tactical-950/95 border border-tactical-700 rounded-xl p-1 grid grid-cols-4 gap-1">
-        {GEARS.map((g) => {
-          const isAct = gear === g.id;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              draggable={false}
-              onContextMenu={blockContextMenu}
-              onDragStart={blockContextMenu}
-              onClick={() => applyGear(g.id)}
-              style={noCalloutStyle}
-              aria-label={g.title}
-              className={`py-1.5 rounded-lg border font-mono font-black text-base select-none touch-none transition-all ${
-                isAct
-                  ? g.activeCls
-                  : 'bg-tactical-900 border-transparent text-slate-500 hover:text-slate-200 hover:border-tactical-600'
-              }`}
-            >
-              {g.id}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Interaktiv Rul */}
-      <div className="w-full my-0.5">{steeringWheelEl}</div>
+      <div className="w-full my-1">{steeringWheelEl}</div>
 
-      {/* Jonli holat / maslahat */}
+      {/* Jonli holat */}
       <div
-        className={`w-full text-center text-[10px] font-mono font-bold py-1 px-2 rounded-lg border transition-colors ${
-          hint
-            ? 'bg-amber-950/60 border-amber-500/60 text-amber-300'
-            : brake
-            ? 'bg-rose-950/60 border-rose-500/60 text-rose-300'
-            : gear === 'D' && activeCmd !== 'S'
+        className={`w-full text-center text-[10px] font-mono font-bold py-1.5 px-2 rounded-lg border transition-colors ${
+          fwd && !back
             ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300'
-            : gear === 'R' && activeCmd !== 'S'
+            : back && !fwd
             ? 'bg-amber-950/50 border-amber-500/50 text-amber-300'
+            : activeCmd !== 'S'
+            ? 'bg-cyan-950/50 border-police-cyan/50 text-police-cyan'
             : 'bg-tactical-950/80 border-tactical-700 text-slate-400'
         }`}
       >
-        {hint || motionLabel}
+        {motionLabel}
       </div>
 
-      {/* TORMOZ va GAZ pedallari */}
+      {/* ORQAGA va OLDINGA pedallari */}
       {pedalsEl}
     </div>
   );

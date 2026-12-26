@@ -203,13 +203,13 @@
       cursor: pointer;
     }
 
-    /* Asosiy kokpit (Desktop / Planshet Landshaft: 3 ustun) */
+    /* Asosiy kokpit (Desktop / Planshet Landshaft: 2 keng ustun) */
     .cockpit {
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: 1.2fr 0.95fr 1.1fr;
-      grid-template-areas: "wheel center pedals";
+      grid-template-columns: 1.05fr 1fr;
+      grid-template-areas: "wheel drive";
       gap: 14px;
       padding: 14px;
       max-width: 1040px;
@@ -221,7 +221,7 @@
       background: rgba(15, 23, 42, 0.78);
       border: 1px solid rgba(51, 65, 85, 0.85);
       border-radius: 16px;
-      padding: 14px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -234,7 +234,7 @@
       color: #94a3b8;
       text-transform: uppercase;
       letter-spacing: 1.4px;
-      margin-bottom: 8px;
+      margin-bottom: 10px;
       text-align: center;
     }
 
@@ -242,7 +242,7 @@
     .wheel-panel {
       grid-area: wheel;
       justify-content: center;
-      gap: 10px;
+      gap: 12px;
     }
     .steer-pill {
       font-size: 11px;
@@ -259,18 +259,18 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: 12px;
       width: 100%;
     }
     .nudge-btn {
-      width: 44px;
-      height: 82px;
+      width: 48px;
+      height: 92px;
       flex-shrink: 0;
       border-radius: 12px;
       border: 1px solid #334155;
       background: #1e293b;
       color: #cbd5e1;
-      font-size: 20px;
+      font-size: 22px;
       font-weight: 900;
       display: flex;
       align-items: center;
@@ -287,22 +287,17 @@
     }
     .wheel-zone {
       position: relative;
-      width: min(230px, 34vh, 56vw);
-      height: min(230px, 34vh, 56vw);
+      width: min(260px, 44vh, 58vw);
+      height: min(260px, 44vh, 58vw);
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       touch-action: none;
       cursor: grab;
-      transition: opacity 0.15s;
     }
     .wheel-zone:active {
       cursor: grabbing;
-    }
-    .wheel-zone.locked {
-      opacity: 0.52;
-      cursor: not-allowed;
     }
     .wheel-track {
       position: absolute;
@@ -347,105 +342,24 @@
       -webkit-user-select: none;
     }
 
-    /* O'rta ustun: PRND + Tezlik + Holat */
-    .center-panel {
-      grid-area: center;
+    /* O'ng ustun: Tezlik + Holat + ORQAGA / OLDINGA */
+    .drive-panel {
+      grid-area: drive;
       justify-content: space-between;
-      gap: 10px;
+      gap: 14px;
     }
-    .gear-wrap {
-      width: 100%;
-    }
-    .gear-box {
+    .drive-top {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
       width: 100%;
-      max-width: 210px;
-      margin: 0 auto;
-      background: #020617;
-      border: 1px solid #334155;
-      border-radius: 14px;
-      padding: 8px;
     }
-    .gear-btn {
-      width: 100%;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 2px solid #1e293b;
-      background: #0f172a;
-      color: #64748b;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-weight: 900;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-      touch-action: none;
-      transition: all 0.12s ease;
-    }
-    .gear-letter {
-      font-size: 20px;
-      line-height: 1;
-      pointer-events: none;
-    }
-    .gear-meta {
-      font-size: 10px;
-      letter-spacing: 0.9px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      pointer-events: none;
-    }
-    .gear-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #334155;
-      pointer-events: none;
-    }
-    @keyframes dotPulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.35; }
-    }
-    .gear-btn.active .gear-dot {
-      animation: dotPulse 1.1s ease-in-out infinite;
-    }
-    .gear-btn.active-P {
-      background: rgba(225, 29, 72, 0.25);
-      border-color: #fb7185;
-      color: #fecdd3;
-      box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
-    }
-    .gear-btn.active-P .gear-dot { background: #fb7185; }
-    .gear-btn.active-R {
-      background: rgba(245, 158, 11, 0.25);
-      border-color: #fbbf24;
-      color: #fde68a;
-      box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
-    }
-    .gear-btn.active-R .gear-dot { background: #fbbf24; }
-    .gear-btn.active-N {
-      background: rgba(71, 85, 105, 0.42);
-      border-color: #cbd5e1;
-      color: #ffffff;
-      box-shadow: 0 0 10px rgba(148, 163, 184, 0.35);
-    }
-    .gear-btn.active-N .gear-dot { background: #cbd5e1; }
-    .gear-btn.active-D {
-      background: rgba(16, 185, 129, 0.22);
-      border-color: #34d399;
-      color: #a7f3d0;
-      box-shadow: 0 0 12px rgba(16, 185, 129, 0.45);
-    }
-    .gear-btn.active-D .gear-dot { background: #34d399; }
-
     .speed-box {
       width: 100%;
       background: rgba(2, 6, 23, 0.9);
       border: 1px solid #334155;
       border-radius: 12px;
-      padding: 9px 11px;
+      padding: 10px 12px;
     }
     .speed-head {
       display: flex;
@@ -454,7 +368,7 @@
       font-size: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: #94a3b8;
-      margin-bottom: 5px;
+      margin-bottom: 6px;
     }
     .speed-val {
       color: #22d3ee;
@@ -475,7 +389,7 @@
       background: rgba(2, 6, 23, 0.92);
       border: 1px solid rgba(34, 211, 238, 0.38);
       border-radius: 12px;
-      padding: 8px 10px;
+      padding: 9px 10px;
       text-align: center;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
@@ -485,165 +399,86 @@
       letter-spacing: 0.9px;
     }
     .status-box .val {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 900;
       color: #22d3ee;
       margin-top: 2px;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.6px;
     }
-    .status-box.hint .val {
+    .status-box.fwd {
+      border-color: rgba(16, 185, 129, 0.7);
+    }
+    .status-box.fwd .val {
+      color: #6ee7b7;
+    }
+    .status-box.back {
+      border-color: rgba(245, 158, 11, 0.7);
+    }
+    .status-box.back .val {
       color: #fcd34d;
     }
-    .status-box.hint {
-      border-color: rgba(245, 158, 11, 0.65);
-    }
-    .status-box.brake .val {
-      color: #fda4af;
-    }
-    .status-box.brake {
-      border-color: rgba(244, 63, 94, 0.7);
-    }
 
-    /* O'ng ustun: Pedallar */
-    .pedals-panel {
-      grid-area: pedals;
-      justify-content: space-between;
-      gap: 10px;
-    }
     .pedals-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 14px;
       width: 100%;
       flex: 1;
-      max-width: 320px;
-      align-items: end;
       min-height: 0;
     }
-    .pedal-btn {
-      position: relative;
-      border-radius: 14px;
+    .dir-btn {
+      border-radius: 16px;
       border: 2px solid;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-weight: 900;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      padding: 12px 8px;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 10px;
       cursor: pointer;
       touch-action: none;
-      transition: transform 0.08s, background 0.1s, border-color 0.1s, box-shadow 0.1s, opacity 0.15s;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+      transition: transform 0.08s, background 0.1s, border-color 0.1s, box-shadow 0.1s;
     }
-    .pedal-treads {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      opacity: 0.85;
-      pointer-events: none;
-    }
-    .pedal-tread {
-      height: 6px;
-      border-radius: 999px;
-      width: 100%;
-    }
-    .pedal-label {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      pointer-events: none;
-    }
-
-    /* TORMOZ pedali */
-    .pedal-brake {
-      height: min(230px, 78%);
-      min-height: 118px;
-      background: linear-gradient(to bottom, #1e293b, #020617);
-      border-color: rgba(244, 63, 94, 0.75);
-      color: #fda4af;
-      box-shadow: 0 8px 18px rgba(0,0,0,0.45);
-    }
-    .pedal-brake .pedal-tread {
-      background: rgba(244, 63, 94, 0.62);
-    }
-    .pedal-brake svg {
-      width: 24px;
-      height: 24px;
+    .dir-btn svg {
+      width: 44px;
+      height: 44px;
       stroke: currentColor;
       fill: none;
-      margin-bottom: 2px;
+      pointer-events: none;
     }
-    .pedal-brake .pedal-main-txt {
-      font-size: 13px;
-      letter-spacing: 1.5px;
-    }
-    .pedal-brake.active {
-      background: #e11d48;
-      border-color: #fecdd3;
-      color: #ffffff;
-      transform: scale(0.95);
-      box-shadow: 0 0 24px rgba(244, 63, 94, 0.78);
-    }
-    .pedal-brake.active .pedal-tread {
-      background: rgba(255,255,255,0.85);
+    .dir-btn span {
+      font-size: 16px;
+      letter-spacing: 1.8px;
+      pointer-events: none;
     }
 
-    /* GAZ pedali */
-    .pedal-gas {
-      height: min(280px, 95%);
-      min-height: 138px;
+    .btn-back {
       background: linear-gradient(to bottom, #1e293b, #020617);
-      border-color: rgba(16, 185, 129, 0.75);
-      color: #6ee7b7;
-      box-shadow: 0 8px 18px rgba(0,0,0,0.45);
-    }
-    .pedal-gas .pedal-tread {
-      background: rgba(52, 211, 153, 0.62);
-    }
-    .pedal-gas .pedal-main-txt {
-      font-size: 15px;
-      letter-spacing: 2px;
-    }
-    .pedal-gas .pedal-sub-txt {
-      font-size: 9px;
-      font-weight: 800;
-      opacity: 0.85;
-      letter-spacing: 0.8px;
-    }
-    .pedal-gas.reverse {
       border-color: rgba(245, 158, 11, 0.78);
       color: #fcd34d;
     }
-    .pedal-gas.reverse .pedal-tread {
-      background: rgba(251, 191, 36, 0.62);
+    .btn-back.active {
+      background: #f59e0b;
+      border-color: #fde68a;
+      color: #020617;
+      transform: scale(0.95);
+      box-shadow: 0 0 26px rgba(245, 158, 11, 0.85);
     }
-    .pedal-gas.locked {
-      background: rgba(15, 23, 42, 0.72);
-      border-color: #334155;
-      color: #64748b;
-      opacity: 0.55;
-      cursor: not-allowed;
+
+    .btn-fwd {
+      background: linear-gradient(to bottom, #1e293b, #020617);
+      border-color: rgba(16, 185, 129, 0.78);
+      color: #6ee7b7;
     }
-    .pedal-gas.locked .pedal-tread {
-      background: rgba(100, 116, 139, 0.45);
-    }
-    .pedal-gas.active {
+    .btn-fwd.active {
       background: #10b981;
       border-color: #a7f3d0;
       color: #020617;
       transform: scale(0.95);
-      box-shadow: 0 0 24px rgba(16, 185, 129, 0.82);
-    }
-    .pedal-gas.active.reverse {
-      background: #f59e0b;
-      border-color: #fde68a;
-      color: #020617;
-      box-shadow: 0 0 24px rgba(245, 158, 11, 0.82);
-    }
-    .pedal-gas.active .pedal-tread {
-      background: rgba(2, 6, 23, 0.58);
+      box-shadow: 0 0 26px rgba(16, 185, 129, 0.85);
     }
 
     /* Portret mobil ekran (<= 720px): 1 ekranga sigadigan vertikal kokpit */
@@ -652,49 +487,33 @@
         grid-template-columns: 1fr;
         grid-template-rows: auto 1fr auto;
         grid-template-areas:
-          "center"
+          "status"
           "wheel"
           "pedals";
+        gap: 10px;
+        padding: 10px;
+      }
+      .drive-panel {
+        display: contents;
+      }
+      .drive-top {
+        grid-area: status;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
         gap: 8px;
-        padding: 8px;
       }
       .panel {
-        padding: 8px 10px;
-        border-radius: 13px;
+        padding: 10px;
+        border-radius: 14px;
       }
       .panel-title {
         display: none;
       }
-      .center-panel {
-        gap: 6px;
-      }
-      .gear-box {
-        flex-direction: row;
-        max-width: none;
-        padding: 4px;
-        gap: 5px;
-      }
-      .gear-btn {
-        justify-content: center;
-        padding: 8px 4px;
-      }
-      .gear-meta {
-        display: none;
-      }
-      .gear-letter {
-        font-size: 18px;
-      }
-      .status-row-mobile {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-        width: 100%;
-      }
       .speed-box {
-        padding: 5px 8px;
+        padding: 7px 9px;
       }
       .status-box {
-        padding: 5px 6px;
+        padding: 7px 8px;
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -703,98 +522,73 @@
         font-size: 11px;
       }
       .wheel-panel {
-        gap: 6px;
+        gap: 8px;
       }
       .wheel-zone {
-        width: min(195px, 31dvh, 58vw);
-        height: min(195px, 31dvh, 58vw);
+        width: min(230px, 36dvh, 62vw);
+        height: min(230px, 36dvh, 62vw);
       }
       .nudge-btn {
-        width: 40px;
-        height: 68px;
-      }
-      .pedals-panel {
-        padding: 8px;
+        width: 42px;
+        height: 78px;
       }
       .pedals-grid {
-        max-width: none;
+        grid-area: pedals;
         gap: 10px;
       }
-      .pedal-brake {
-        height: 112px;
-        min-height: 104px;
-        padding: 9px 6px;
+      .dir-btn {
+        height: 128px;
+        gap: 6px;
+        padding: 10px 6px;
       }
-      .pedal-gas {
-        height: 132px;
-        min-height: 120px;
-        padding: 9px 6px;
+      .dir-btn svg {
+        width: 34px;
+        height: 34px;
       }
-      .pedal-treads {
-        gap: 5px;
-      }
-      .pedal-tread {
-        height: 5px;
-      }
-      .pedal-tread.extra {
-        display: none;
-      }
-    }
-
-    @media (min-width: 721px) {
-      .status-row-mobile {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        width: 100%;
+      .dir-btn span {
+        font-size: 14px;
+        letter-spacing: 1.4px;
       }
     }
 
     /* Kichik balandlikli landshaft telefonlar */
     @media (max-height: 480px) and (min-width: 520px) {
       .cockpit {
-        grid-template-columns: 1.15fr 0.9fr 1fr;
+        grid-template-columns: 1.05fr 1fr;
         grid-template-rows: 1fr;
-        grid-template-areas: "wheel center pedals";
-        gap: 8px;
+        grid-template-areas: "wheel drive";
+        gap: 10px;
         padding: 8px;
       }
+      .drive-panel {
+        display: flex;
+        gap: 8px;
+      }
+      .drive-top {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
       .panel {
-        padding: 8px;
+        padding: 10px;
       }
       .panel-title {
         display: none;
       }
-      .gear-box {
-        flex-direction: column;
-        padding: 5px;
-        gap: 4px;
-      }
-      .gear-btn {
-        padding: 6px 10px;
-      }
-      .gear-meta {
-        display: flex;
-      }
-      .gear-letter {
-        font-size: 16px;
-      }
       .wheel-zone {
-        width: min(195px, 60dvh);
-        height: min(195px, 60dvh);
+        width: min(200px, 60dvh);
+        height: min(200px, 60dvh);
       }
-      .pedal-brake {
-        height: 145px;
-        min-height: 100px;
+      .nudge-btn {
+        width: 40px;
+        height: 72px;
       }
-      .pedal-gas {
-        height: 175px;
-        min-height: 120px;
+      .dir-btn svg {
+        width: 34px;
+        height: 34px;
       }
-      .status-row-mobile {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
+      .dir-btn span {
+        font-size: 14px;
       }
     }
   </style>
@@ -865,7 +659,7 @@
     </div>
   </div>
 
-  <!-- Mashina Kokpit Boshqaruv Paneli -->
+  <!-- Boshqaruv paneli: Rul + ORQAGA / OLDINGA -->
   <main class="cockpit" id="cockpitRoot">
     <!-- Rul Boshqaruvi -->
     <section class="panel wheel-panel">
@@ -882,7 +676,7 @@
         >◄</button>
 
         <div
-          class="wheel-zone locked"
+          class="wheel-zone"
           id="wheelZone"
           draggable="false"
           aria-label="Rulni chapga yoki o'ngga burang"
@@ -915,7 +709,7 @@
               <circle cx="100" cy="100" r="28" fill="#0f172a" stroke="#475569" stroke-width="2.5" />
               <circle cx="100" cy="100" r="22" fill="none" stroke="#00e5ff" stroke-width="1" stroke-opacity="0.6" />
               <text x="100" y="98" text-anchor="middle" fill="#00e5ff" font-size="8.5" font-weight="800" font-family="monospace" letter-spacing="1">QALQON</text>
-              <text x="100" y="110" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700" font-family="monospace" id="wheelGearText">P</text>
+              <text x="100" y="110" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700" font-family="monospace" id="wheelHubText">0°</text>
             </svg>
           </div>
         </div>
@@ -930,31 +724,9 @@
       </div>
     </section>
 
-    <!-- Uzatmalar qutisi (PRND) + Tezlik + Holat -->
-    <section class="panel center-panel">
-      <div class="gear-wrap">
-        <div class="panel-title">Uzatmalar Qutisi (PRND)</div>
-        <div class="gear-box">
-          <button type="button" class="gear-btn active active-P" id="gearP" draggable="false" aria-label="Park">
-            <span class="gear-letter">P</span>
-            <span class="gear-meta">PARK <span class="gear-dot"></span></span>
-          </button>
-          <button type="button" class="gear-btn" id="gearR" draggable="false" aria-label="Reverse">
-            <span class="gear-letter">R</span>
-            <span class="gear-meta">REVERSE <span class="gear-dot"></span></span>
-          </button>
-          <button type="button" class="gear-btn" id="gearN" draggable="false" aria-label="Neutral">
-            <span class="gear-letter">N</span>
-            <span class="gear-meta">NEUTRAL <span class="gear-dot"></span></span>
-          </button>
-          <button type="button" class="gear-btn" id="gearD" draggable="false" aria-label="Drive">
-            <span class="gear-letter">D</span>
-            <span class="gear-meta">DRIVE <span class="gear-dot"></span></span>
-          </button>
-        </div>
-      </div>
-
-      <div class="status-row-mobile">
+    <!-- Tezlik + Holat + ORQAGA / OLDINGA -->
+    <section class="panel drive-panel">
+      <div class="drive-top">
         <div class="speed-box">
           <div class="speed-head">
             <span>TEZLIK QUVVATI</span>
@@ -965,56 +737,37 @@
 
         <div class="status-box" id="statusBox">
           <div class="lbl">HOLAT</div>
-          <div class="val" id="motionTxt">PARK (QULFLANGAN)</div>
+          <div class="val" id="motionTxt">TO'XTAB TURIBDI</div>
         </div>
       </div>
-    </section>
 
-    <!-- Pedallar (Multi-touch) -->
-    <section class="panel pedals-panel">
-      <div class="panel-title">Pedallar (Multi-Touch)</div>
       <div class="pedals-grid">
         <button
           type="button"
-          class="pedal-btn pedal-brake"
-          id="pedalBrake"
+          class="dir-btn btn-back"
+          id="btnBack"
           draggable="false"
-          aria-label="Tormoz"
+          aria-label="Orqaga"
         >
-          <div class="pedal-treads">
-            <div class="pedal-tread"></div>
-            <div class="pedal-tread"></div>
-            <div class="pedal-tread extra"></div>
-            <div class="pedal-tread extra"></div>
-          </div>
-          <div class="pedal-label">
-            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
-            </svg>
-            <span class="pedal-main-txt">TORMOZ</span>
-          </div>
+          <svg viewBox="0 0 24 24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <polyline points="19 12 12 19 5 12"></polyline>
+          </svg>
+          <span>ORQAGA</span>
         </button>
 
         <button
           type="button"
-          class="pedal-btn pedal-gas locked"
-          id="pedalGas"
+          class="dir-btn btn-fwd"
+          id="btnFwd"
           draggable="false"
-          aria-label="Gaz"
+          aria-label="Oldinga"
         >
-          <div class="pedal-treads">
-            <div class="pedal-tread"></div>
-            <div class="pedal-tread"></div>
-            <div class="pedal-tread"></div>
-            <div class="pedal-tread extra"></div>
-            <div class="pedal-tread extra"></div>
-          </div>
-          <div class="pedal-label">
-            <span class="pedal-main-txt">GAZ</span>
-            <span class="pedal-sub-txt" id="gasSubTxt">BLOK</span>
-          </div>
+          <svg viewBox="0 0 24 24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="19" x2="12" y2="5"></line>
+            <polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+          <span>OLDINGA</span>
         </button>
       </div>
     </section>
@@ -1035,7 +788,7 @@
       }
     });
 
-    // Konfiguratsiya (avvalgi localStorage kalitlari saqlangan)
+    // Konfiguratsiya
     const isServedByPi = location.protocol.startsWith('http') && (location.port === '8000' || location.port === '8443');
     let piUrl = isServedByPi
       ? window.location.origin
@@ -1053,14 +806,11 @@
     let mqttClient = null;
     let piStatusTimer = null;
     let heartbeatTimer = null;
-    let hintTimer = null;
 
-    // Kokpit holati
-    let gear = 'P'; // 'P' | 'R' | 'N' | 'D'
-    let steer = 0;  // -100..+100
-    let gas = false;
-    let brake = false;
-    let hint = '';
+    // Boshqaruv holati
+    let steer = 0; // -100..+100
+    let fwd = false;
+    let back = false;
     let activeCmd = 'S';
     let lastDrive = { x: 0, y: 0, cmd: 'S' };
 
@@ -1079,12 +829,11 @@
     const wheelZone = document.getElementById('wheelZone');
     const wheelRotor = document.getElementById('wheelRotor');
     const wheelOuterRing = document.getElementById('wheelOuterRing');
-    const wheelGearText = document.getElementById('wheelGearText');
+    const wheelHubText = document.getElementById('wheelHubText');
     const nudgeLeft = document.getElementById('nudgeLeft');
     const nudgeRight = document.getElementById('nudgeRight');
-    const pedalBrake = document.getElementById('pedalBrake');
-    const pedalGas = document.getElementById('pedalGas');
-    const gasSubTxt = document.getElementById('gasSubTxt');
+    const btnBack = document.getElementById('btnBack');
+    const btnFwd = document.getElementById('btnFwd');
 
     // Pi 5 lokal ulanishini tekshirish
     function stopPiPolling() {
@@ -1190,25 +939,17 @@
       }
     }
 
-    function computeDrive(g, st, isGas, isBrake) {
-      if (isBrake || g === 'P' || g === 'N') {
+    function computeDrive(st, isFwd, isBack) {
+      if (isFwd && isBack) {
         return { x: 0, y: 0, cmd: 'S' };
       }
       const s = Math.abs(st) < STEER_DEADZONE ? 0 : Math.round(Math.max(-100, Math.min(100, st)));
 
-      if (g === 'D') {
-        if (isGas) {
-          const cmd = s <= -25 ? 'G' : s >= 25 ? 'I' : 'F';
-          return { x: s, y: 100, cmd };
-        }
-        if (s !== 0) {
-          return { x: s, y: 0, cmd: s < 0 ? 'L' : 'R' };
-        }
-        return { x: 0, y: 0, cmd: 'S' };
+      if (isFwd) {
+        const cmd = s <= -25 ? 'G' : s >= 25 ? 'I' : 'F';
+        return { x: s, y: 100, cmd };
       }
-
-      // g === 'R'
-      if (isGas) {
+      if (isBack) {
         const cmd = s <= -25 ? 'H' : s >= 25 ? 'J' : 'B';
         return { x: s, y: -100, cmd };
       }
@@ -1218,10 +959,7 @@
       return { x: 0, y: 0, cmd: 'S' };
     }
 
-    function getMotionText(g, cmd, isBrake) {
-      if (isBrake) return 'TORMOZ (STOP)';
-      if (g === 'P') return 'PARK (QULFLANGAN)';
-      if (g === 'N') return 'NEYTRAL';
+    function getMotionText(cmd) {
       switch (cmd) {
         case 'F': return 'OLDINGA';
         case 'G': return 'OLDINGA-CHAP';
@@ -1231,7 +969,7 @@
         case 'J': return "ORQAGA-O'NG";
         case 'L': return 'CHAPGA BURILISH';
         case 'R': return "O'NGGA BURILISH";
-        default: return g === 'D' ? 'DRIVE — TAYYOR' : 'REVERSE — TAYYOR';
+        default: return "TO'XTAB TURIBDI";
       }
     }
 
@@ -1242,16 +980,6 @@
       return d;
     }
 
-    function showHint(msg) {
-      hint = msg;
-      renderUI();
-      if (hintTimer) clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => {
-        hint = '';
-        renderUI();
-      }, 2200);
-    }
-
     function clearHeartbeat() {
       if (heartbeatTimer !== null) {
         clearInterval(heartbeatTimer);
@@ -1260,14 +988,21 @@
     }
 
     function renderUI() {
-      const locked = gear === 'P' || gear === 'N';
       const degDisplay = Math.round((steer / 100) * MAX_ANGLE);
 
       // Rul holati
       wheelRotor.style.transform = 'rotate(' + degDisplay + 'deg)';
-      wheelZone.classList.toggle('locked', locked);
       wheelOuterRing.setAttribute('stroke', Math.abs(steer) >= STEER_DEADZONE ? '#00e5ff' : '#334155');
-      wheelGearText.textContent = gear;
+      if (fwd && !back) {
+        wheelHubText.textContent = '▲';
+        wheelHubText.setAttribute('fill', '#34d399');
+      } else if (back && !fwd) {
+        wheelHubText.textContent = '▼';
+        wheelHubText.setAttribute('fill', '#fbbf24');
+      } else {
+        wheelHubText.textContent = degDisplay + '°';
+        wheelHubText.setAttribute('fill', '#94a3b8');
+      }
 
       if (Math.abs(steer) < STEER_DEADZONE) {
         steerPill.innerText = "TO'G'RI 0°";
@@ -1280,29 +1015,18 @@
       nudgeLeft.classList.toggle('active', steer <= -80);
       nudgeRight.classList.toggle('active', steer >= 80);
 
-      // Uzatmalar (PRND)
-      ['P', 'R', 'N', 'D'].forEach((g) => {
-        const btn = document.getElementById('gear' + g);
-        const isAct = gear === g;
-        btn.classList.toggle('active', isAct);
-        btn.classList.toggle('active-' + g, isAct);
-      });
-
       // Pedallar
-      pedalBrake.classList.toggle('active', brake);
-      pedalGas.classList.toggle('locked', locked);
-      pedalGas.classList.toggle('reverse', gear === 'R');
-      pedalGas.classList.toggle('active', !locked && gas);
-      gasSubTxt.innerText = locked ? 'BLOK' : (gear === 'R' ? 'ORQAGA' : 'OLDINGA');
+      btnFwd.classList.toggle('active', fwd && !back);
+      btnBack.classList.toggle('active', back && !fwd);
 
       // Holat oynasi
-      statusBox.classList.toggle('hint', Boolean(hint));
-      statusBox.classList.toggle('brake', !hint && brake);
-      motionTxt.innerText = hint || getMotionText(gear, activeCmd, brake);
+      statusBox.classList.toggle('fwd', fwd && !back);
+      statusBox.classList.toggle('back', back && !fwd);
+      motionTxt.innerText = getMotionText(activeCmd);
     }
 
     function syncDrive(forceStopIfIdle) {
-      const next = computeDrive(gear, steer, gas, brake);
+      const next = computeDrive(steer, fwd, back);
       const changed = next.x !== lastDrive.x || next.y !== lastDrive.y || next.cmd !== lastDrive.cmd;
       lastDrive = next;
       activeCmd = next.cmd;
@@ -1331,21 +1055,6 @@
       }
     }
 
-    function applyGear(nextGear) {
-      if (gear === nextGear) return;
-      gear = nextGear;
-      if (nextGear === 'P' || nextGear === 'N') {
-        gas = false;
-        steer = 0;
-        wheelAngleDeg = 0;
-        wheelRotor.classList.remove('dragging');
-        syncDrive(true);
-      } else {
-        hint = '';
-        syncDrive(false);
-      }
-    }
-
     function setSteerValue(pct) {
       const clamped = Math.round(Math.max(-100, Math.min(100, pct)));
       wheelAngleDeg = (clamped / 100) * MAX_ANGLE;
@@ -1353,23 +1062,10 @@
       syncDrive(false);
     }
 
-    // PRND tugmalari
-    ['P', 'R', 'N', 'D'].forEach((g) => {
-      const btn = document.getElementById('gear' + g);
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        applyGear(g);
-      });
-    });
-
     // Rul pointer boshqaruvi (aylana burchak + markazda gorizontal surish)
     wheelZone.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (wheelPointerId !== null) return;
-      if (gear === 'P' || gear === 'N') {
-        showHint('Burish uchun D yoki R ni tanlang');
-        return;
-      }
       try { wheelZone.setPointerCapture(e.pointerId); } catch (_) {}
       const rect = wheelZone.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
@@ -1424,10 +1120,6 @@
     function bindNudge(el, dir) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        if (gear === 'P' || gear === 'N') {
-          showHint('Burish uchun D yoki R ni tanlang');
-          return;
-        }
         try { el.setPointerCapture(e.pointerId); } catch (_) {}
         wheelRotor.classList.add('dragging');
         setSteerValue(dir);
@@ -1443,42 +1135,37 @@
     bindNudge(nudgeLeft, -100);
     bindNudge(nudgeRight, 100);
 
-    // GAZ pedali
-    pedalGas.addEventListener('pointerdown', (e) => {
+    // OLDINGA tugmasi
+    btnFwd.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      if (gear === 'P' || gear === 'N') {
-        showHint('Yurish uchun D yoki R ni tanlang');
-        return;
-      }
-      try { pedalGas.setPointerCapture(e.pointerId); } catch (_) {}
-      gas = true;
+      try { btnFwd.setPointerCapture(e.pointerId); } catch (_) {}
+      fwd = true;
       syncDrive(false);
     });
-    function releaseGas(e) {
-      try { pedalGas.releasePointerCapture(e.pointerId); } catch (_) {}
-      if (!gas) return;
-      gas = false;
-      syncDrive(false);
-    }
-    pedalGas.addEventListener('pointerup', releaseGas);
-    pedalGas.addEventListener('pointercancel', releaseGas);
-
-    // TORMOZ pedali
-    pedalBrake.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      try { pedalBrake.setPointerCapture(e.pointerId); } catch (_) {}
-      brake = true;
-      gas = false;
+    function releaseFwd(e) {
+      try { btnFwd.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!fwd) return;
+      fwd = false;
       syncDrive(true);
-    });
-    function releaseBrake(e) {
-      try { pedalBrake.releasePointerCapture(e.pointerId); } catch (_) {}
-      if (!brake) return;
-      brake = false;
-      syncDrive(false);
     }
-    pedalBrake.addEventListener('pointerup', releaseBrake);
-    pedalBrake.addEventListener('pointercancel', releaseBrake);
+    btnFwd.addEventListener('pointerup', releaseFwd);
+    btnFwd.addEventListener('pointercancel', releaseFwd);
+
+    // ORQAGA tugmasi
+    btnBack.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { btnBack.setPointerCapture(e.pointerId); } catch (_) {}
+      back = true;
+      syncDrive(false);
+    });
+    function releaseBack(e) {
+      try { btnBack.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!back) return;
+      back = false;
+      syncDrive(true);
+    }
+    btnBack.addEventListener('pointerup', releaseBack);
+    btnBack.addEventListener('pointercancel', releaseBack);
 
     // Tezlik o'zgartirish
     function changeSpeed(val) {
@@ -1505,8 +1192,8 @@
       wheelRotor.classList.remove('dragging');
       steer = 0;
       wheelAngleDeg = 0;
-      gas = false;
-      brake = false;
+      fwd = false;
+      back = false;
       clearHeartbeat();
       if (lastDrive.cmd !== 'S') {
         lastDrive = { x: 0, y: 0, cmd: 'S' };
@@ -1520,38 +1207,33 @@
       if (document.hidden) emergencyRelease();
     });
 
-    // Klaviatura boshqaruvi (1=P, 2=R, 3=N, 4=D, W/↑=GAZ, S/↓/Space=TORMOZ, A/←=Chap, D/→=O'ng)
+    // Klaviatura boshqaruvi (W/↑=OLDINGA, S/↓=ORQAGA, A/←=Chap, D/→=O'ng, Space=STOP)
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
-      if (k === '1') applyGear('P');
-      else if (k === '2') applyGear('R');
-      else if (k === '3') applyGear('N');
-      else if (k === '4') applyGear('D');
-      else if (k === 'w' || k === 'arrowup') {
-        if (gear === 'P' || gear === 'N') showHint('Yurish uchun D yoki R ni tanlang');
-        else { gas = true; syncDrive(false); }
-      } else if (k === 's' || k === 'arrowdown' || k === ' ') {
-        brake = true;
-        gas = false;
-        syncDrive(true);
+      if (k === 'w' || k === 'arrowup') {
+        fwd = true;
+        syncDrive(false);
+      } else if (k === 's' || k === 'arrowdown') {
+        back = true;
+        syncDrive(false);
       } else if (k === 'a' || k === 'arrowleft') {
-        if (gear === 'P' || gear === 'N') showHint('Burish uchun D yoki R ni tanlang');
-        else setSteerValue(-100);
+        setSteerValue(-100);
       } else if (k === 'd' || k === 'arrowright') {
-        if (gear === 'P' || gear === 'N') showHint('Burish uchun D yoki R ni tanlang');
-        else setSteerValue(100);
+        setSteerValue(100);
+      } else if (k === ' ') {
+        emergencyRelease();
       }
     });
 
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
       if (k === 'w' || k === 'arrowup') {
-        if (gas) { gas = false; syncDrive(false); }
-      } else if (k === 's' || k === 'arrowdown' || k === ' ') {
-        if (brake) { brake = false; syncDrive(false); }
+        if (fwd) { fwd = false; syncDrive(true); }
+      } else if (k === 's' || k === 'arrowdown') {
+        if (back) { back = false; syncDrive(true); }
       } else if (k === 'a' || k === 'arrowleft' || k === 'd' || k === 'arrowright') {
         if (steer !== 0) setSteerValue(0);
       }
